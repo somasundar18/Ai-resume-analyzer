@@ -1,0 +1,321 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  candidate
+  admin
+}
+
+enum InterviewModule {
+  HR
+  TECHNICAL
+  PROJECT
+  CODING
+  COMMUNICATION
+}
+
+enum InterviewStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum EligibilityStatus {
+  ELIGIBLE
+  NOT_ELIGIBLE
+  CANNOT_DETERMINE
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(candidate)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  resumes           Resume[]
+  jdAnalyses        JdAnalysis[]
+  matchResults      MatchResult[]
+  interviewSessions InterviewSession[]
+  recommendations   Recommendation[]
+  roadmaps          Roadmap[]
+
+  @@map("users")
+}
+
+model Resume {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  fileName     String   @map("file_name")
+  fileType     String   @map("file_type")
+  filePath     String?  @map("file_path")
+  rawText      String   @db.LongText @map("raw_text")
+  resumeScore  Float?   @map("resume_score")
+  scoreDetails Json?    @map("score_details")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profile       ResumeProfile?
+  jdAnalyses    JdAnalysis[]
+  matchResults  MatchResult[]
+
+  @@index([userId])
+  @@map("resumes")
+}
+
+model ResumeProfile {
+  id              Int      @id @default(autoincrement())
+  resumeId        Int      @unique @map("resume_id")
+  education       Json?
+  skills          Json?
+  technicalSkills Json?    @map("technical_skills")
+  softSkills      Json?    @map("soft_skills")
+  projects        Json?
+  internships     Json?
+  certifications  Json?
+  experience      Json?
+  achievements    Json?
+  eligibilityInfo Json?    @map("eligibility_info")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  resume Resume @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+
+  @@map("resume_profiles")
+}
+
+model JobListing {
+  id                    Int      @id @default(autoincrement())
+  slug                  String   @unique
+  company               String
+  title                 String
+  location              String
+  jdText                String   @db.LongText @map("jd_text")
+  requiredSkills        Json     @map("required_skills")
+  preferredTechnologies Json?    @map("preferred_technologies")
+  educationReq          String?  @map("education_req")
+  experienceMin         Int      @default(0) @map("experience_min")
+  experienceMax         Int?     @map("experience_max")
+  isPredefined          Boolean  @default(true) @map("is_predefined")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  jdAnalyses   JdAnalysis[]
+  matchResults MatchResult[]
+
+  @@map("job_listings")
+}
+
+model GovernmentJob {
+  id                      Int      @id @default(autoincrement())
+  slug                    String   @unique
+  organization            String
+  title                   String
+  qualification           String   @db.Text
+  requiredSkills          Json     @map("required_skills")
+  recruitmentProcess      String   @db.Text @map("recruitment_process")
+  officialNotificationUrl String   @map("official_notification_url")
+  isActive                Boolean  @default(true) @map("is_active")
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  eligibilityRule EligibilityRule?
+  matchResults    MatchResult[]
+
+  @@map("government_jobs")
+}
+
+model EligibilityRule {
+  id                 Int      @id @default(autoincrement())
+  governmentJobId    Int      @unique @map("government_job_id")
+  minAge             Int?     @map("min_age")
+  maxAge             Int?     @map("max_age")
+  minPercentage      Float?   @map("min_percentage")
+  degreeRequired     Boolean  @default(true) @map("degree_required")
+  allowedBranches    Json?    @map("allowed_branches")
+  minExperienceYears Float?   @default(0) @map("min_experience_years")
+  extraRequirements  Json?    @map("extra_requirements")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  governmentJob GovernmentJob @relation(fields: [governmentJobId], references: [id], onDelete: Cascade)
+
+  @@map("eligibility_rules")
+}
+
+model JdAnalysis {
+  id                    Int      @id @default(autoincrement())
+  userId                Int      @map("user_id")
+  resumeId              Int      @map("resume_id")
+  jobListingId          Int?     @map("job_listing_id")
+  customTitle           String?  @map("custom_title")
+  jdText                String   @db.LongText @map("jd_text")
+  skillScore            Float    @map("skill_score")
+  technologyScore       Float    @map("technology_score")
+  experienceScore       Float    @map("experience_score")
+  educationScore        Float    @map("education_score")
+  semanticSimilarity    Float    @map("semantic_similarity")
+  finalMatchPercent     Float    @map("final_match_percent")
+  matchingSkills        Json     @map("matching_skills")
+  missingSkills         Json     @map("missing_skills")
+  keywordGaps           Json?    @map("keyword_gaps")
+  relevantExperience    Json?    @map("relevant_experience")
+  relevantProjects      Json?    @map("relevant_projects")
+  improvements          Json?
+  aiUsed                Boolean  @default(false) @map("ai_used")
+  isFallback            Boolean  @default(false) @map("is_fallback")
+  aiExplanation         String?  @db.LongText @map("ai_explanation")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume     Resume      @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  jobListing JobListing? @relation(fields: [jobListingId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([resumeId])
+  @@map("jd_analyses")
+}
+
+model MatchResult {
+  id                Int                @id @default(autoincrement())
+  userId            Int                @map("user_id")
+  resumeId          Int                @map("resume_id")
+  matchType         String             @map("match_type")
+  jobListingId      Int?               @map("job_listing_id")
+  governmentJobId   Int?               @map("government_job_id")
+  matchPercent      Float              @map("match_percent")
+  eligibilityStatus EligibilityStatus? @map("eligibility_status")
+  eligibilityReason Json?              @map("eligibility_reason")
+  matchingSkills    Json               @map("matching_skills")
+  missingSkills     Json               @map("missing_skills")
+  aiExplanation     String?            @db.Text @map("ai_explanation")
+  isFallback        Boolean            @default(false) @map("is_fallback")
+  createdAt         DateTime           @default(now()) @map("created_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume        Resume         @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  jobListing    JobListing?    @relation(fields: [jobListingId], references: [id], onDelete: Cascade)
+  governmentJob GovernmentJob? @relation(fields: [governmentJobId], references: [id], onDelete: Cascade)
+
+  @@index([userId, matchType])
+  @@map("match_results")
+}
+
+model InterviewSession {
+  id               Int             @id @default(autoincrement())
+  userId           Int             @map("user_id")
+  targetRole       String?         @map("target_role")
+  currentModule    InterviewModule @default(HR) @map("current_module")
+  currentQuestion  Int             @default(1) @map("current_question")
+  questionNumber   Int             @default(1) @map("question_number")
+  difficulty       String          @default("medium")
+  answerScore      Float?          @map("answer_score")
+  completedModules Json            @map("completed_modules")
+  interviewStatus  InterviewStatus @default(IN_PROGRESS) @map("interview_status")
+  readinessScore   Float?          @map("readiness_score")
+  overallFeedback  String?         @db.LongText @map("overall_feedback")
+  isFallback       Boolean         @default(false) @map("is_fallback")
+  startedAt        DateTime        @default(now()) @map("started_at")
+  completedAt      DateTime?       @map("completed_at")
+
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questions InterviewQuestion[]
+  answers   InterviewAnswer[]
+  scores    InterviewScore[]
+
+  @@index([userId])
+  @@map("interview_sessions")
+}
+
+model InterviewQuestion {
+  id             Int             @id @default(autoincrement())
+  sessionId      Int             @map("session_id")
+  module         InterviewModule
+  questionNumber Int             @map("question_number")
+  difficulty     String          @default("medium")
+  questionText   String          @db.LongText @map("question_text")
+  metadata       Json?
+  createdAt      DateTime        @default(now()) @map("created_at")
+
+  session InterviewSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  answers InterviewAnswer[]
+
+  @@index([sessionId, module])
+  @@map("interview_questions")
+}
+
+model InterviewAnswer {
+  id          Int             @id @default(autoincrement())
+  sessionId   Int             @map("session_id")
+  questionId  Int             @map("question_id")
+  module      InterviewModule
+  answerText  String          @db.LongText @map("answer_text")
+  language    String?
+  score       Float           @default(0)
+  evaluation  Json?
+  isFallback  Boolean         @default(false) @map("is_fallback")
+  submittedAt DateTime        @default(now()) @map("submitted_at")
+
+  session  InterviewSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  question InterviewQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, module])
+  @@map("interview_answers")
+}
+
+model InterviewScore {
+  id        Int             @id @default(autoincrement())
+  sessionId Int             @map("session_id")
+  module    InterviewModule
+  score     Float
+  feedback  String?         @db.Text
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  session InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, module])
+  @@map("interview_scores")
+}
+
+model Recommendation {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  category    String
+  title       String
+  description String   @db.Text
+  priority    String   @default("medium")
+  skills      Json?
+  resources   Json?
+  isFallback  Boolean  @default(false) @map("is_fallback")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("recommendations")
+}
+
+model Roadmap {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  targetRole String?  @map("target_role")
+  phases     Json
+  summary    String?  @db.LongText
+  isFallback Boolean  @default(false) @map("is_fallback")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("roadmaps")
+}

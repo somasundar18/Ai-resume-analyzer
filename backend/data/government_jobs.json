@@ -1,0 +1,70 @@
+[
+  {
+    "slug": "nic-scientist-b",
+    "organization": "National Informatics Centre (NIC) / NIELIT",
+    "title": "Scientist 'B' (Computer Science / IT)",
+    "qualification": "B.E. / B.Tech / M.Sc / MCA in CS or IT",
+    "requiredSkills": ["Data Structures", "Algorithms", "Operating Systems", "DBMS", "Computer Networks", "C", "Java", "Python", "SQL"],
+    "recruitmentProcess": "Written Examination (Objective) + Personal Interview",
+    "officialNotificationUrl": "https://www.nielit.gov.in/",
+    "eligibilityRules": {
+      "minAge": 18,
+      "maxAge": 30,
+      "minPercentage": 60,
+      "degreeRequired": true,
+      "allowedBranches": ["CSE", "CS", "IT", "ECE", "Computer Science", "Information Technology", "Electronics"],
+      "minExperienceYears": 0
+    }
+  },
+  {
+    "slug": "isro-scientist-engineer-sc",
+    "organization": "ISRO (Indian Space Research Organisation)",
+    "title": "Scientist / Engineer 'SC' (Computer Science)",
+    "qualification": "B.E. / B.Tech in Computer Science with First Class (65% or 6.84 CGPA)",
+    "requiredSkills": ["C", "C++", "Data Structures", "Algorithms", "Operating Systems", "DBMS", "Computer Architecture", "Software Engineering"],
+    "recruitmentProcess": "GATE Score / Written Test + Interview",
+    "officialNotificationUrl": "https://www.isro.gov.in/Careers.html",
+    "eligibilityRules": {
+      "minAge": 18,
+      "maxAge": 28,
+      "minPercentage": 65,
+      "degreeRequired": true,
+      "allowedBranches": ["CSE", "CS", "Computer Science", "Information Technology"],
+      "minExperienceYears": 0
+    }
+  },
+  {
+    "slug": "ibps-so-it-officer",
+    "organization": "IBPS (Institute of Banking Personnel Selection)",
+    "title": "Specialist Officer (IT Officer Scale-I)",
+    "qualification": "4-year Engineering/Technology Degree in CS/IT/ECE or Post Graduate Degree in CS/IT",
+    "requiredSkills": ["DBMS", "SQL", "Networking", "Operating Systems", "Cyber Security", "Software Engineering", "Java", "Python"],
+    "recruitmentProcess": "Prelims Exam + Mains Exam + Common Interview",
+    "officialNotificationUrl": "https://www.ibps.in/",
+    "eligibilityRules": {
+      "minAge": 20,
+      "maxAge": 30,
+      "minPercentage": 50,
+      "degreeRequired": true,
+      "allowedBranches": ["CSE", "CS", "IT", "ECE", "Computer Science", "Information Technology", "Electronics"],
+      "minExperienceYears": 0
+    }
+  },
+  {
+    "slug": "drdo-ceptam-sta-b-cs",
+    "organization": "DRDO (Defence Research and Development Organisation)",
+    "title": "Senior Technical Assistant 'B' (Computer Science)",
+    "qualification": "B.Sc / 3-year Diploma / B.E. in Computer Science or Allied Discipline",
+    "requiredSkills": ["C", "C++", "Java", "DBMS", "Networking", "Linux", "Web Development"],
+    "recruitmentProcess": "Tier-I CBT (Screening) + Tier-II CBT (Provisional Selection)",
+    "officialNotificationUrl": "https://www.drdo.gov.in/drdo/ceptam-notice-board",
+    "eligibilityRules": {
+      "minAge": 18,
+      "maxAge": 28,
+      "minPercentage": 55,
+      "degreeRequired": true,
+      "allowedBranches": ["CSE", "CS", "IT", "Computer Science", "Information Technology", "BCA"],
+      "minExperienceYears": 0
+    }
+  }
+]
