@@ -2,8 +2,17 @@ import { Router } from 'express';
 import multer from 'multer';
 import { authenticate, requireRole } from '../../middleware/auth.js';
 import { createHttpError } from '../../middleware/errorHandler.js';
+import { validate } from '../../middleware/validate.js';
 import { MAX_RESUME_SIZE_BYTES } from '../resume/validation.js';
-import { analyzeJd, latestJd, listPredefinedJobs } from './controller.js';
+import {
+  analyzeJd,
+  latestJd,
+  listPredefinedJobs,
+  recommendedGovJobs,
+  recommendedJobs,
+  updateGovEligibility,
+} from './controller.js';
+import { eligibilityInfoSchema } from './validation.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -29,5 +38,8 @@ router.use(authenticate, requireRole('candidate'));
 router.get('/predefined', listPredefinedJobs);
 router.post('/jd/analyze', handleOptionalJdUpload, analyzeJd);
 router.get('/jd/latest', latestJd);
+router.get('/recommendations/jobs', recommendedJobs);
+router.get('/recommendations/gov-jobs', recommendedGovJobs);
+router.post('/recommendations/gov-jobs/eligibility', validate(eligibilityInfoSchema), updateGovEligibility);
 
 export default router;

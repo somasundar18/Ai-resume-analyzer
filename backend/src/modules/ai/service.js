@@ -2,6 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { env } from '../../config/env.js';
 import { createHttpError } from '../../middleware/errorHandler.js';
 import {
+  batchJobExplanationsSchema,
   extractedJdSchema,
   extractedResumeProfileSchema,
   jdImprovementSchema,
@@ -256,4 +257,155 @@ ${String(jdText || '').slice(0, 6000)}
   }
 
   return validated.data;
+}
+
+/**
+ * Generates short "why this job" explanations for ranked dataset jobs.
+ * Throws 502 if Gemini fails; never returns made-up explanations.
+ */
+export async function generateJobMatchExplanations({ profile, jobs }, options = {}) {
+  if (!Array.isArray(jobs) || jobs.length === 0) return {};
+  const client = getClient(options.client);
+
+  const jobSummaries = jobs.map((j) => ({
+    id: j.id,
+    title: j.title,
+    company: j.company,
+    matchPercent: j.matchPercent,
+    matchingSkills: j.matchingSkills,
+    missingSkills: j.missingSkills,
+  }));
+
+  const prompt = `You are a technical career advisor. For each job below, write a concise 1-2 sentence "why this job" explanation grounded ONLY in the candidate's matched skills, missing skills, and match percentage.
+Return valid JSON matching:
+{ "explanations": [{ "id": 1, "explanation": "..." }] }
+
+Candidate skills: ${JSON.stringify(profile?.skills || [])}
+Candidate technicalSkills: ${JSON.stringify(profile?.technicalSkills || [])}
+Jobs: ${JSON.stringify(jobSummaries)}`;
+
+  let responseText;
+  try {
+    const response = await client.models.generateContent({
+      model: EXTRACTION_MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        temperature: 0.2,
+      },
+    });
+    responseText = response?.text;
+  } catch (err) {
+    throw createHttpError(
+      502,
+      `AI job explanation failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
+    );
+  }
+
+  if (!responseText) {
+    throw createHttpError(502, 'AI job explanation returned an empty response. Please retry.');
+  }
+
+  let parsedJson;
+  try {
+    parsedJson = JSON.parse(stripJsonFences(responseText));
+  } catch {
+    throw createHttpError(502, 'AI job explanation returned invalid JSON. Please retry.');
+  }
+
+  const validated = batchJobExplanationsSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw createHttpError(
+      502,
+      'AI job explanation failed schema validation. Please retry.',
+      validated.error.issues
+    );
+  }
+
+  const map = {};
+  for (const item of validated.data.explanations) {
+    map[item.id] = item.explanation;
+  }
+  return map;
+}
+
+/**
+ * Generates short explanations for ranked government jobs based on eligibility and skill match.
+ * Throws 502 if Gemini fails; never returns made-up explanations.
+ */
+export async function generateGovJobExplanations(
+  { profile, eligibilityInfo, govJobs },
+  options = {}
+) {
+  if (!Array.isArray(govJobs) || govJobs.length === 0) return {};
+  const client = getClient(options.client);
+
+  const summaries = govJobs.map((g) => ({
+    id: g.id,
+    organization: g.organization,
+    title: g.title,
+    eligibilityStatus: g.eligibilityStatus,
+    eligibilityReasons: g.eligibilityReasons,
+    matchPercent: g.matchPercent,
+    matchingSkills: g.matchingSkills,
+    missingSkills: g.missingSkills,
+  }));
+
+  const prompt = `You are a government career advisor. For each government job below, write a concise 1-2 sentence explanation summarizing the candidate's eligibility status and skill fit. Do NOT invent vacancies, dates, or links.
+Return valid JSON matching:
+{ "explanations": [{ "id": 1, "explanation": "..." }] }
+
+Candidate eligibility info: ${JSON.stringify(eligibilityInfo || {})}
+Candidate skills: ${JSON.stringify(profile?.skills || [])}
+Government jobs: ${JSON.stringify(summaries)}`;
+
+  let responseText;
+  try {
+    const response = await client.models.generateContent({
+      model: EXTRACTION_MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        temperature: 0.2,
+      },
+    });
+    responseText = response?.text;
+  } catch (err) {
+    throw createHttpError(
+      502,
+      `AI government job explanation failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
+    );
+  }
+
+  if (!responseText) {
+    throw createHttpError(
+      502,
+      'AI government job explanation returned an empty response. Please retry.'
+    );
+  }
+
+  let parsedJson;
+  try {
+    parsedJson = JSON.parse(stripJsonFences(responseText));
+  } catch {
+    throw createHttpError(
+      502,
+      'AI government job explanation returned invalid JSON. Please retry.'
+    );
+  }
+
+  const validated = batchJobExplanationsSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw createHttpError(
+      502,
+      'AI government job explanation failed schema validation. Please retry.',
+      validated.error.issues
+    );
+  }
+
+  const map = {};
+  for (const item of validated.data.explanations) {
+    map[item.id] = item.explanation;
+  }
+  return map;
 }

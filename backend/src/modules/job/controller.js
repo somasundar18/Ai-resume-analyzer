@@ -2,6 +2,9 @@ import {
   analyzeSelectedJd,
   getLatestJdAnalysis,
   getPredefinedJobs,
+  getRecommendedGovJobs,
+  getRecommendedJobs,
+  saveCandidateEligibility,
 } from './service.js';
 
 export async function listPredefinedJobs(_req, res, next) {
@@ -25,6 +28,33 @@ export async function analyzeJd(req, res, next) {
 export async function latestJd(req, res, next) {
   try {
     const result = await getLatestJdAnalysis(req.user.id);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function recommendedJobs(req, res, next) {
+  try {
+    const result = await getRecommendedJobs(req.user.id);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function recommendedGovJobs(req, res, next) {
+  try {
+    const result = await getRecommendedGovJobs(req.user.id);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateGovEligibility(req, res, next) {
+  try {
+    const result = await saveCandidateEligibility(req.user.id, req.body);
     res.json(result);
   } catch (err) {
     next(err);

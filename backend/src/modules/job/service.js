@@ -3,10 +3,17 @@ import { createHttpError } from '../../middleware/errorHandler.js';
 import * as defaultAiService from '../ai/service.js';
 import { detectRealFileType, extractResumeText } from '../resume/service.js';
 import {
+  collectCandidateSkills,
   computeResumeScore,
   computeWeightedJdScore,
   extractRelevantItems,
+  matchSkillList,
 } from './scoring.js';
+import {
+  evaluateGovernmentEligibility,
+  getMissingEligibilityFields,
+  isJobClosed,
+} from './eligibility.js';
 
 export async function getPredefinedJobs(deps = {}) {
   const prisma = deps.prisma || defaultPrisma;
@@ -107,6 +114,7 @@ export async function analyzeSelectedJd(userId, payload, file = null, deps = {})
         educationScore: scored.educationScore,
         semanticSimilarity: scored.semanticSimilarity,
         finalMatchPercent: scored.finalMatchPercent,
+        breakdown: scored.breakdown,
         matchingSkills: scored.matchingSkills,
         missingSkills: scored.missingSkills,
         keywordGaps,
@@ -154,13 +162,15 @@ export async function getLatestJdAnalysis(userId, deps = {}) {
 
   if (!latest) return { analysis: null };
 
-  const breakdown = [
-    { key: 'skill', label: 'Required Skills', active: latest.skillScore > 0 || (latest.missingSkills?.length || 0) > 0, score: latest.skillScore, baseWeightPercent: 40 },
-    { key: 'technology', label: 'Technologies', active: latest.technologyScore > 0, score: latest.technologyScore, baseWeightPercent: 20 },
-    { key: 'experience', label: 'Experience', active: latest.experienceScore > 0, score: latest.experienceScore, baseWeightPercent: 15 },
-    { key: 'education', label: 'Education', active: latest.educationScore > 0, score: latest.educationScore, baseWeightPercent: 10 },
-    { key: 'semantic', label: 'Semantic Similarity', active: true, score: latest.semanticSimilarity, baseWeightPercent: 15 },
-  ];
+  const breakdown = Array.isArray(latest.breakdown)
+    ? latest.breakdown
+    : [
+        { key: 'skill', label: 'Required Skills', active: latest.skillScore > 0 || (latest.missingSkills?.length || 0) > 0, score: latest.skillScore, baseWeightPercent: 40 },
+        { key: 'technology', label: 'Technologies', active: latest.technologyScore > 0, score: latest.technologyScore, baseWeightPercent: 20 },
+        { key: 'experience', label: 'Experience', active: latest.experienceScore > 0, score: latest.experienceScore, baseWeightPercent: 15 },
+        { key: 'education', label: 'Education', active: latest.educationScore > 0, score: latest.educationScore, baseWeightPercent: 10 },
+        { key: 'semantic', label: 'Semantic Similarity', active: true, score: latest.semanticSimilarity, baseWeightPercent: 15 },
+      ];
 
   const resumeScoreResult = {
     total: latest.resume?.resumeScore ?? null,
@@ -188,5 +198,252 @@ function formatAnalysisResponse(analysis, breakdown, resumeScoreResult) {
     aiExplanation: analysis.aiExplanation,
     resumeScore: resumeScoreResult,
     createdAt: analysis.createdAt,
+  };
+}
+
+export async function getRecommendedJobs(userId, deps = {}) {
+  const prisma = deps.prisma || defaultPrisma;
+  const aiService = deps.aiService || defaultAiService;
+
+  const latestResume = await prisma.resume.findFirst({
+    where: { userId, isActive: true },
+    orderBy: { createdAt: 'desc' },
+    include: { profile: true },
+  });
+
+  if (!latestResume || !latestResume.profile) {
+    throw createHttpError(
+      400,
+      'Please upload and parse your resume before viewing job recommendations.'
+    );
+  }
+
+  const jobs = await prisma.jobListing.findMany({
+    where: { isActive: true },
+    orderBy: { id: 'asc' },
+  });
+
+  if (jobs.length === 0) {
+    return { jobs: [] };
+  }
+
+  const scoredJobs = jobs
+    .map((job) => {
+      const scored = computeWeightedJdScore({
+        profile: latestResume.profile,
+        resumeEmbedding: null,
+        jdExtracted: {
+          requiredSkills: job.requiredSkills || [],
+          requiredTechnologies: job.preferredTechnologies || [],
+          requiredExperienceMonths: job.experienceMin > 0 ? job.experienceMin * 12 : null,
+          educationRequirement: {
+            required: Boolean(job.educationReq),
+            level: job.educationReq || null,
+            fields: [],
+          },
+          keywords: [],
+        },
+        jdEmbedding: null,
+      });
+
+      const closed = isJobClosed(job.closingDate);
+      return {
+        id: job.id,
+        slug: job.slug,
+        title: job.title,
+        company: job.company,
+        location: job.location,
+        experienceMin: job.experienceMin,
+        experienceMax: job.experienceMax,
+        closingDate: job.closingDate,
+        lastVerified: job.lastVerified,
+        isClosed: closed,
+        statusLabel: closed ? 'Closed' : null,
+        matchPercent: scored.finalMatchPercent,
+        matchingSkills: scored.matchingSkills,
+        missingSkills: scored.missingSkills,
+      };
+    })
+    .sort((a, b) => b.matchPercent - a.matchPercent);
+
+  // If Gemini fails, throw 502 and save nothing. Never return made-up explanations.
+  const explanations = await aiService.generateJobMatchExplanations({
+    profile: latestResume.profile,
+    jobs: scoredJobs,
+  });
+
+  const enriched = scoredJobs.map((job) => ({
+    ...job,
+    aiExplanation: explanations[job.id] || '',
+  }));
+
+  await prisma.$transaction(async (tx) => {
+    await tx.matchResult.deleteMany({
+      where: { userId, matchType: 'dataset_job' },
+    });
+    await tx.matchResult.createMany({
+      data: enriched.map((job) => ({
+        userId,
+        resumeId: latestResume.id,
+        matchType: 'dataset_job',
+        jobListingId: job.id,
+        matchPercent: job.matchPercent,
+        matchingSkills: job.matchingSkills,
+        missingSkills: job.missingSkills,
+        aiExplanation: job.aiExplanation,
+        isFallback: false,
+      })),
+    });
+  });
+
+  return { jobs: enriched };
+}
+
+export async function saveCandidateEligibility(userId, eligibilityData, deps = {}) {
+  const prisma = deps.prisma || defaultPrisma;
+
+  const latestResume = await prisma.resume.findFirst({
+    where: { userId, isActive: true },
+    orderBy: { createdAt: 'desc' },
+    include: { profile: true },
+  });
+
+  if (!latestResume || !latestResume.profile) {
+    throw createHttpError(
+      400,
+      'Please upload and parse your resume before saving eligibility details.'
+    );
+  }
+
+  const updated = await prisma.resumeProfile.update({
+    where: { id: latestResume.profile.id },
+    data: { eligibilityInfo: eligibilityData },
+  });
+
+  return { eligibilityInfo: updated.eligibilityInfo };
+}
+
+const ELIGIBILITY_RANK = {
+  ELIGIBLE: 0,
+  CANNOT_DETERMINE: 1,
+  NOT_ELIGIBLE: 2,
+};
+
+export async function getRecommendedGovJobs(userId, deps = {}) {
+  const prisma = deps.prisma || defaultPrisma;
+  const aiService = deps.aiService || defaultAiService;
+
+  const latestResume = await prisma.resume.findFirst({
+    where: { userId, isActive: true },
+    orderBy: { createdAt: 'desc' },
+    include: { profile: true },
+  });
+
+  if (!latestResume || !latestResume.profile) {
+    throw createHttpError(
+      400,
+      'Please upload and parse your resume before viewing government job recommendations.'
+    );
+  }
+
+  const govJobs = await prisma.governmentJob.findMany({
+    where: { isActive: true },
+    include: { eligibilityRule: true },
+    orderBy: { id: 'asc' },
+  });
+
+  if (govJobs.length === 0) {
+    return {
+      needsEligibilityInfo: false,
+      missingFields: [],
+      eligibilityInfo: latestResume.profile.eligibilityInfo || {},
+      jobs: [],
+    };
+  }
+
+  const eligibilityInfo = latestResume.profile.eligibilityInfo || {};
+  const missingFields = getMissingEligibilityFields(eligibilityInfo, govJobs);
+
+  if (missingFields.length > 0) {
+    return {
+      needsEligibilityInfo: true,
+      missingFields,
+      eligibilityInfo,
+      jobs: [],
+    };
+  }
+
+  const candidateSkills = collectCandidateSkills(latestResume.profile);
+
+  const evaluated = govJobs
+    .map((job) => {
+      const eligibility = evaluateGovernmentEligibility(eligibilityInfo, job.eligibilityRule);
+      const skillMatch = matchSkillList(job.requiredSkills || [], candidateSkills);
+      const closed = isJobClosed(job.closingDate);
+
+      return {
+        id: job.id,
+        slug: job.slug,
+        organization: job.organization,
+        title: job.title,
+        qualification: job.qualification,
+        requiredSkills: job.requiredSkills || [],
+        recruitmentProcess: job.recruitmentProcess,
+        officialNotificationUrl: job.officialNotificationUrl,
+        closingDate: job.closingDate,
+        lastVerified: job.lastVerified,
+        isClosed: closed,
+        statusLabel: closed ? 'Closed' : null,
+        eligibilityStatus: eligibility.status,
+        eligibilityReasons: eligibility.reasons,
+        matchPercent: skillMatch.score,
+        matchingSkills: skillMatch.matched,
+        missingSkills: skillMatch.missing,
+      };
+    })
+    .sort((a, b) => {
+      const rankDiff = ELIGIBILITY_RANK[a.eligibilityStatus] - ELIGIBILITY_RANK[b.eligibilityStatus];
+      if (rankDiff !== 0) return rankDiff;
+      return b.matchPercent - a.matchPercent;
+    });
+
+  // If Gemini fails, throw 502 and save nothing. Never return made-up explanations.
+  const explanations = await aiService.generateGovJobExplanations({
+    profile: latestResume.profile,
+    eligibilityInfo,
+    govJobs: evaluated,
+  });
+
+  const enriched = evaluated.map((job) => ({
+    ...job,
+    aiExplanation: explanations[job.id] || '',
+  }));
+
+  await prisma.$transaction(async (tx) => {
+    await tx.matchResult.deleteMany({
+      where: { userId, matchType: 'government_job' },
+    });
+    await tx.matchResult.createMany({
+      data: enriched.map((job) => ({
+        userId,
+        resumeId: latestResume.id,
+        matchType: 'government_job',
+        governmentJobId: job.id,
+        matchPercent: job.matchPercent,
+        eligibilityStatus: job.eligibilityStatus,
+        eligibilityReason: job.eligibilityReasons,
+        matchingSkills: job.matchingSkills,
+        missingSkills: job.missingSkills,
+        aiExplanation: job.aiExplanation,
+        isFallback: false,
+      })),
+    });
+  });
+
+  return {
+    needsEligibilityInfo: false,
+    missingFields: [],
+    eligibilityInfo,
+    jobs: enriched,
   };
 }

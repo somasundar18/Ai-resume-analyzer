@@ -9,6 +9,8 @@
     "educationReq": "B.E. / B.Tech / MCA in Computer Science or related field",
     "requiredSkills": ["JavaScript", "React", "Node.js", "SQL", "REST API", "Git"],
     "preferredTechnologies": ["Express", "MySQL", "Tailwind CSS", "Docker"],
+    "closingDate": null,
+    "lastVerified": null,
     "jdText": "Build scalable web applications using React and Node.js. Design relational database schemas in MySQL, implement RESTful APIs with Express, write clean modular code, and collaborate in agile product teams."
   },
   {
@@ -21,6 +23,8 @@
     "educationReq": "B.Tech / B.E. in CS/IT or equivalent",
     "requiredSkills": ["Java", "SQL", "Data Structures", "Algorithms", "Microservices", "REST API"],
     "preferredTechnologies": ["Spring Boot", "MySQL", "Redis", "Kafka"],
+    "closingDate": null,
+    "lastVerified": null,
     "jdText": "Architect high-throughput payment and ledger microservices. Optimize SQL queries, ensure idempotency and fault tolerance, and participate in code reviews and system design."
   },
   {
@@ -33,6 +37,8 @@
     "educationReq": "B.E. / B.Tech / M.Sc in CS, AI, or Data Science",
     "requiredSkills": ["Python", "SQL", "Machine Learning", "REST API", "Problem Solving"],
     "preferredTechnologies": ["FastAPI", "Pandas", "LLM", "Docker", "Git"],
+    "closingDate": null,
+    "lastVerified": null,
     "jdText": "Develop Python backend services and LLM-powered document processing pipelines. Clean and evaluate structured datasets, integrate embeddings and retrieval workflows, and deploy containerized APIs."
   },
   {
@@ -45,6 +51,8 @@
     "educationReq": "B.Tech / BCA / MCA or equivalent",
     "requiredSkills": ["React", "JavaScript", "HTML", "CSS", "State Management", "Git"],
     "preferredTechnologies": ["Tailwind CSS", "Vite", "TypeScript", "REST API"],
+    "closingDate": null,
+    "lastVerified": null,
     "jdText": "Craft responsive, accessible, high-performance user interfaces in React 18. Collaborate with designers and backend engineers to integrate REST APIs and optimize Core Web Vitals."
   },
   {
@@ -57,6 +65,8 @@
     "educationReq": "B.E. / B.Tech in Computer Science or IT",
     "requiredSkills": ["Python", "JavaScript", "Linux", "SQL", "Cloud", "Git"],
     "preferredTechnologies": ["AWS", "Docker", "Node.js", "MySQL", "CI/CD"],
+    "closingDate": null,
+    "lastVerified": null,
     "jdText": "Build reliable SaaS platform services, automate CI/CD pipelines, monitor service health, and optimize relational database workloads in cloud environments."
   }
 ]

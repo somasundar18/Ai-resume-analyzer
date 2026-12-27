@@ -103,9 +103,11 @@ model JobListing {
   requiredSkills        Json     @map("required_skills")
   preferredTechnologies Json?    @map("preferred_technologies")
   educationReq          String?  @map("education_req")
-  experienceMin         Int      @default(0) @map("experience_min")
-  experienceMax         Int?     @map("experience_max")
-  isPredefined          Boolean  @default(true) @map("is_predefined")
+  experienceMin         Int       @default(0) @map("experience_min")
+  experienceMax         Int?      @map("experience_max")
+  closingDate           DateTime? @map("closing_date")
+  lastVerified          DateTime? @map("last_verified")
+  isPredefined          Boolean   @default(true) @map("is_predefined")
   isActive              Boolean  @default(true) @map("is_active")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
@@ -123,9 +125,11 @@ model GovernmentJob {
   title                   String
   qualification           String   @db.Text
   requiredSkills          Json     @map("required_skills")
-  recruitmentProcess      String   @db.Text @map("recruitment_process")
-  officialNotificationUrl String   @map("official_notification_url")
-  isActive                Boolean  @default(true) @map("is_active")
+  recruitmentProcess      String    @db.Text @map("recruitment_process")
+  officialNotificationUrl String    @map("official_notification_url")
+  closingDate             DateTime? @map("closing_date")
+  lastVerified            DateTime? @map("last_verified")
+  isActive                Boolean   @default(true) @map("is_active")
   createdAt               DateTime @default(now()) @map("created_at")
   updatedAt               DateTime @updatedAt @map("updated_at")
 
@@ -166,6 +170,7 @@ model JdAnalysis {
   educationScore        Float    @map("education_score")
   semanticSimilarity    Float    @map("semantic_similarity")
   finalMatchPercent     Float    @map("final_match_percent")
+  breakdown             Json?
   matchingSkills        Json     @map("matching_skills")
   missingSkills         Json     @map("missing_skills")
   keywordGaps           Json?    @map("keyword_gaps")

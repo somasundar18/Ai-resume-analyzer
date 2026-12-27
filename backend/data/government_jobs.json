@@ -7,6 +7,8 @@
     "requiredSkills": ["Data Structures", "Algorithms", "Operating Systems", "DBMS", "Computer Networks", "C", "Java", "Python", "SQL"],
     "recruitmentProcess": "Written Examination (Objective) + Personal Interview",
     "officialNotificationUrl": "https://www.nielit.gov.in/",
+    "closingDate": null,
+    "lastVerified": null,
     "eligibilityRules": {
       "minAge": 18,
       "maxAge": 30,
@@ -24,6 +26,8 @@
     "requiredSkills": ["C", "C++", "Data Structures", "Algorithms", "Operating Systems", "DBMS", "Computer Architecture", "Software Engineering"],
     "recruitmentProcess": "GATE Score / Written Test + Interview",
     "officialNotificationUrl": "https://www.isro.gov.in/Careers.html",
+    "closingDate": null,
+    "lastVerified": null,
     "eligibilityRules": {
       "minAge": 18,
       "maxAge": 28,
@@ -41,6 +45,8 @@
     "requiredSkills": ["DBMS", "SQL", "Networking", "Operating Systems", "Cyber Security", "Software Engineering", "Java", "Python"],
     "recruitmentProcess": "Prelims Exam + Mains Exam + Common Interview",
     "officialNotificationUrl": "https://www.ibps.in/",
+    "closingDate": null,
+    "lastVerified": null,
     "eligibilityRules": {
       "minAge": 20,
       "maxAge": 30,
@@ -58,6 +64,8 @@
     "requiredSkills": ["C", "C++", "Java", "DBMS", "Networking", "Linux", "Web Development"],
     "recruitmentProcess": "Tier-I CBT (Screening) + Tier-II CBT (Provisional Selection)",
     "officialNotificationUrl": "https://www.drdo.gov.in/drdo/ceptam-notice-board",
+    "closingDate": null,
+    "lastVerified": null,
     "eligibilityRules": {
       "minAge": 18,
       "maxAge": 28,

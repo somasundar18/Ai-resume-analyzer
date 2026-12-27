@@ -67,3 +67,14 @@ export const jdImprovementSchema = z.object({
   aiExplanation: z.string().trim().min(1),
   improvements: z.array(z.string().trim().min(1)).default([]),
 });
+
+export const batchJobExplanationsSchema = z.object({
+  explanations: z
+    .array(
+      z.object({
+        id: z.coerce.number().int().positive(),
+        explanation: z.string().trim().min(1),
+      })
+    )
+    .min(1),
+});
