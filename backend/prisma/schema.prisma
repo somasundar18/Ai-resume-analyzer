@@ -84,6 +84,7 @@ model ResumeProfile {
   experience      Json?
   achievements    Json?
   eligibilityInfo Json?    @map("eligibility_info")
+  embedding       Json?
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 

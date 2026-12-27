@@ -1,2 +1,126 @@
-// AI module service — only this module calls Gemini (@google/genai)
-export {};
+import { GoogleGenAI } from '@google/genai';
+import { env } from '../../config/env.js';
+import { createHttpError } from '../../middleware/errorHandler.js';
+import { extractedResumeProfileSchema } from './validation.js';
+
+const EXTRACTION_MODEL = 'gemini-3.5-flash-lite';
+const EMBEDDING_MODEL = 'gemini-embedding-001';
+
+function getClient(overrideClient) {
+  if (overrideClient) return overrideClient;
+  if (!env.geminiApiKey) {
+    throw createHttpError(
+      502,
+      'Gemini API key is not configured. Please set GEMINI_API_KEY and retry.'
+    );
+  }
+  return new GoogleGenAI({ apiKey: env.geminiApiKey });
+}
+
+function stripJsonFences(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+}
+
+/**
+ * Extracts structured resume profile fields from raw resume text using Gemini.
+ * Never invents missing data and never returns fallback data on failure.
+ */
+export async function extractResumeProfile(rawText, options = {}) {
+  const client = getClient(options.client);
+
+  const prompt = `You are a strict resume parser. Extract ONLY information explicitly stated in the resume text below.
+Do NOT invent, guess, or extrapolate any skills, dates, companies, degrees, or achievements that are not present in the text.
+If a section is absent, return an empty array [].
+
+Return valid JSON matching this exact structure:
+{
+  "education": [{ "degree": "", "institution": "", "year": "", "score": "" }],
+  "skills": ["all skills mentioned"],
+  "technicalSkills": ["programming languages, frameworks, databases, tools"],
+  "softSkills": ["communication, leadership, teamwork, etc."],
+  "projects": [{ "title": "", "description": "", "technologies": [] }],
+  "internships": [{ "role": "", "company": "", "duration": "", "description": "" }],
+  "certifications": [{ "name": "", "issuer": "", "year": "" }],
+  "experience": [{ "role": "", "company": "", "duration": "", "description": "" }],
+  "achievements": ["awards, honors, hackathons, publications, etc."]
+}
+
+Resume text:
+"""
+${rawText.slice(0, 30000)}
+"""`;
+
+  let responseText;
+  try {
+    const response = await client.models.generateContent({
+      model: EXTRACTION_MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        temperature: 0.1,
+      },
+    });
+    responseText = response?.text;
+  } catch (err) {
+    throw createHttpError(
+      502,
+      `AI resume extraction failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
+    );
+  }
+
+  if (!responseText) {
+    throw createHttpError(502, 'AI resume extraction returned an empty response. Please retry.');
+  }
+
+  let parsedJson;
+  try {
+    parsedJson = JSON.parse(stripJsonFences(responseText));
+  } catch {
+    throw createHttpError(502, 'AI resume extraction returned invalid JSON. Please retry.');
+  }
+
+  const validated = extractedResumeProfileSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw createHttpError(
+      502,
+      'AI resume extraction failed schema validation. Please retry.',
+      validated.error.issues
+    );
+  }
+
+  return validated.data;
+}
+
+/**
+ * Generates a vector embedding for text using gemini-embedding-001.
+ * Throws an error on failure rather than returning fake vectors.
+ */
+export async function generateEmbedding(text, options = {}) {
+  const client = getClient(options.client);
+  const input = String(text || '').trim().slice(0, 20000);
+  if (!input) {
+    throw createHttpError(400, 'Cannot generate embedding for empty text.');
+  }
+
+  try {
+    const response = await client.models.embedContent({
+      model: EMBEDDING_MODEL,
+      contents: input,
+    });
+
+    const values = response?.embeddings?.[0]?.values || response?.embedding?.values;
+    if (!Array.isArray(values) || values.length === 0) {
+      throw new Error('Empty embedding vector returned');
+    }
+    return values;
+  } catch (err) {
+    throw createHttpError(
+      502,
+      `AI embedding generation failed: ${err?.message || 'Gemini embedding unavailable'}. Please retry.`
+    );
+  }
+}
