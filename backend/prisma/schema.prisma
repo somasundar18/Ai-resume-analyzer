@@ -23,6 +23,7 @@ enum InterviewModule {
 enum InterviewStatus {
   IN_PROGRESS
   COMPLETED
+  ABANDONED
 }
 
 enum EligibilityStatus {

@@ -262,9 +262,13 @@ describe('Step 4: Private & Government Job Recommendations (mocked Gemini & DB)'
     ];
 
     const mockPrisma = {
+      resume: {
+        findFirst: async () => ({ id: 1 }),
+      },
       jdAnalysis: {
         findFirst: async () => ({
           id: 5,
+          resumeId: 1,
           jobListingId: null,
           customTitle: 'Test JD',
           finalMatchPercent: 81.3,

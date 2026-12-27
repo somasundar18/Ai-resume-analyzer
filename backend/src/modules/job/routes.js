@@ -10,6 +10,7 @@ import {
   listPredefinedJobs,
   recommendedGovJobs,
   recommendedJobs,
+  recalculateJd,
   retrySuggestions,
   updateGovEligibility,
 } from './controller.js';
@@ -40,6 +41,7 @@ router.get('/predefined', listPredefinedJobs);
 router.post('/jd/analyze', handleOptionalJdUpload, analyzeJd);
 router.get('/jd/latest', latestJd);
 router.post('/jd/:analysisId/retry-suggestions', retrySuggestions);
+router.post('/jd/:analysisId/recalculate', recalculateJd);
 router.get('/recommendations/jobs', recommendedJobs);
 router.get('/recommendations/gov-jobs', recommendedGovJobs);
 router.post('/recommendations/gov-jobs/eligibility', validate(eligibilityInfoSchema), updateGovEligibility);

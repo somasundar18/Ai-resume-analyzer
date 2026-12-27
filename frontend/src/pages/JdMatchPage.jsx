@@ -19,10 +19,31 @@ import { apiFetch } from '../lib/api.js';
 export default function JdMatchPage() {
   const location = useLocation();
   const [analysis, setAnalysis] = useState(location.state?.analysis || null);
+  const [resumeChanged, setResumeChanged] = useState(false);
+  const [staleAnalysis, setStaleAnalysis] = useState(null);
+  const [recalculating, setRecalculating] = useState(false);
   const [loading, setLoading] = useState(!location.state?.analysis);
   const [error, setError] = useState('');
   const [retryingSuggestions, setRetryingSuggestions] = useState(false);
   const [retryError, setRetryError] = useState('');
+
+  const handleRecalculate = async () => {
+    if (!staleAnalysis?.id) return;
+    setError('');
+    setRecalculating(true);
+    try {
+      const res = await apiFetch(`/api/jobs/jd/${staleAnalysis.id}/recalculate`, {
+        method: 'POST',
+      });
+      setAnalysis(res.analysis);
+      setResumeChanged(false);
+      setStaleAnalysis(null);
+    } catch (err) {
+      setError(err.message || 'Failed to recalculate JD match.');
+    } finally {
+      setRecalculating(false);
+    }
+  };
 
   const handleRetrySuggestions = async () => {
     if (!analysis?.id) return;
@@ -45,7 +66,11 @@ export default function JdMatchPage() {
     let active = true;
     apiFetch('/api/jobs/jd/latest')
       .then((res) => {
-        if (active) setAnalysis(res.analysis || null);
+        if (active) {
+          setAnalysis(res.analysis || null);
+          setResumeChanged(Boolean(res.resumeChanged));
+          setStaleAnalysis(res.staleAnalysis || null);
+        }
       })
       .catch((err) => {
         if (active) setError(err.message || 'Failed to load latest JD analysis.');
@@ -75,7 +100,41 @@ export default function JdMatchPage() {
         </div>
       )}
 
-      {!loading && !error && !analysis && (
+      {!loading && !error && !analysis && resumeChanged && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center">
+          <AlertTriangle className="mx-auto h-10 w-10 text-amber-600" />
+          <h2 className="mt-4 text-base font-semibold text-slate-900">Your resume changed</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Your previous JD match for{' '}
+            <span className="font-semibold">{staleAnalysis?.customTitle}</span> was calculated on an
+            older resume (saved in history). Recalculate against your current active resume to view
+            updated results.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              disabled={recalculating}
+              onClick={handleRecalculate}
+              className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
+            >
+              {recalculating ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              {recalculating ? 'Recalculating...' : 'Recalculate'}
+            </button>
+            <Link
+              to="/candidate/jd/select"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Select Another JD
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {!loading && !error && !analysis && !resumeChanged && (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
           <Target className="mx-auto h-10 w-10 text-slate-400" />
           <h2 className="mt-4 text-base font-semibold text-slate-900">No JD analysis yet</h2>

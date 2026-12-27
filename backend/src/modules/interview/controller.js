@@ -1,4 +1,5 @@
 import {
+  abandonInterviewSession,
   expireInterviewModule,
   getActiveInterview,
   getInterviewHistory,
@@ -55,6 +56,15 @@ export async function nextModule(req, res, next) {
 export async function expireModule(req, res, next) {
   try {
     const result = await expireInterviewModule(req.user.id, req.params.sessionId);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function exitInterview(req, res, next) {
+  try {
+    const result = await abandonInterviewSession(req.user.id, req.params.sessionId);
     res.json(result);
   } catch (err) {
     next(err);

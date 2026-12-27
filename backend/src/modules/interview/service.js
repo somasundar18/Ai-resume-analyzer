@@ -637,3 +637,38 @@ export async function expireInterviewModule(userId, sessionId, deps = {}) {
   const profile = await getCandidateProfile(prisma, userId);
   return finalizeModuleTimeout(prisma, aiService, session, profile, now);
 }
+
+export async function abandonInterviewSession(userId, sessionId, deps = {}) {
+  const prisma = deps.prisma || defaultPrisma;
+  const now = deps.now || new Date();
+
+  const session = await prisma.interviewSession.findUnique({
+    where: { id: Number(sessionId) },
+  });
+
+  if (!session || session.userId !== userId) {
+    throw createHttpError(404, 'Interview session not found.');
+  }
+  if (session.interviewStatus !== 'IN_PROGRESS') {
+    throw createHttpError(400, 'Only an in-progress interview can be exited.');
+  }
+
+  const abandoned = await prisma.interviewSession.update({
+    where: { id: session.id },
+    data: {
+      interviewStatus: 'ABANDONED',
+      readinessScore: null,
+      completedAt: now,
+    },
+  });
+
+  return {
+    abandoned: true,
+    session: {
+      id: abandoned.id,
+      interviewStatus: abandoned.interviewStatus,
+      readinessScore: abandoned.readinessScore,
+      completedAt: abandoned.completedAt,
+    },
+  };
+}

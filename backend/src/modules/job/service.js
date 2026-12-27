@@ -197,6 +197,12 @@ export async function retryJdSuggestions(userId, analysisId, deps = {}) {
 export async function getLatestJdAnalysis(userId, deps = {}) {
   const prisma = deps.prisma || defaultPrisma;
 
+  const activeResume = await prisma.resume.findFirst({
+    where: { userId, isActive: true },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true },
+  });
+
   const latest = await prisma.jdAnalysis.findFirst({
     where: { userId },
     orderBy: { createdAt: 'desc' },
@@ -207,7 +213,20 @@ export async function getLatestJdAnalysis(userId, deps = {}) {
     },
   });
 
-  if (!latest) return { analysis: null };
+  if (!latest) return { analysis: null, resumeChanged: false };
+
+  if (activeResume && latest.resumeId !== activeResume.id) {
+    return {
+      analysis: null,
+      resumeChanged: true,
+      staleAnalysis: {
+        id: latest.id,
+        customTitle: latest.customTitle || 'Custom Job Description',
+        finalMatchPercent: latest.finalMatchPercent,
+        createdAt: latest.createdAt,
+      },
+    };
+  }
 
   const breakdown = Array.isArray(latest.breakdown)
     ? latest.breakdown
@@ -226,7 +245,31 @@ export async function getLatestJdAnalysis(userId, deps = {}) {
 
   return {
     analysis: formatAnalysisResponse(latest, breakdown, resumeScoreResult),
+    resumeChanged: false,
   };
+}
+
+export async function recalculateJdAnalysis(userId, analysisId, deps = {}) {
+  const prisma = deps.prisma || defaultPrisma;
+
+  const existing = await prisma.jdAnalysis.findUnique({
+    where: { id: Number(analysisId) },
+  });
+
+  if (!existing || existing.userId !== userId) {
+    throw createHttpError(404, 'Previous JD analysis not found.');
+  }
+
+  return analyzeSelectedJd(
+    userId,
+    {
+      jobListingId: existing.jobListingId || undefined,
+      customTitle: existing.customTitle || undefined,
+      jdText: existing.jdText,
+    },
+    null,
+    deps
+  );
 }
 
 function formatAnalysisResponse(analysis, breakdown, resumeScoreResult) {

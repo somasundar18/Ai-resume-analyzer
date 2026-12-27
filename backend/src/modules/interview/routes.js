@@ -3,6 +3,7 @@ import { authenticate, requireRole } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import {
   active,
+  exitInterview,
   expireModule,
   history,
   nextModule,
@@ -20,5 +21,6 @@ router.get('/history', history);
 router.post('/:sessionId/answer', validate(submitAnswerSchema), submitAnswer);
 router.post('/:sessionId/next-module', nextModule);
 router.post('/:sessionId/expire-module', expireModule);
+router.post('/:sessionId/exit', exitInterview);
 
 export default router;

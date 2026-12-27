@@ -4,6 +4,7 @@ import {
   getPredefinedJobs,
   getRecommendedGovJobs,
   getRecommendedJobs,
+  recalculateJdAnalysis,
   retryJdSuggestions,
   saveCandidateEligibility,
 } from './service.js';
@@ -39,6 +40,15 @@ export async function retrySuggestions(req, res, next) {
   try {
     const analysis = await retryJdSuggestions(req.user.id, req.params.analysisId);
     res.json({ analysis });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function recalculateJd(req, res, next) {
+  try {
+    const analysis = await recalculateJdAnalysis(req.user.id, req.params.analysisId);
+    res.status(201).json({ analysis });
   } catch (err) {
     next(err);
   }

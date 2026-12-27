@@ -7,6 +7,7 @@ import {
   Clock,
   History,
   Loader2,
+  LogOut,
   Mic,
   Play,
   RefreshCw,
@@ -42,6 +43,8 @@ export default function InterviewPage() {
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+  const [exiting, setExiting] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
   const [error, setError] = useState('');
   const [completedSummary, setCompletedSummary] = useState(null);
 
@@ -216,6 +219,23 @@ export default function InterviewPage() {
     }
   };
 
+  const handleExitInterview = async () => {
+    if (!state?.session?.id) return;
+    setError('');
+    setExiting(true);
+    try {
+      await apiFetch(`/api/interview/${state.session.id}/exit`, { method: 'POST' });
+      setConfirmExit(false);
+      setState(null);
+      setAnswerText('');
+      await loadInitial();
+    } catch (err) {
+      setError(err.message || 'Failed to exit interview.');
+    } finally {
+      setExiting(false);
+    }
+  };
+
   const mod = state?.session?.currentModule;
   const modCfg = state?.moduleConfig;
   const q = state?.currentQuestion;
@@ -270,17 +290,21 @@ export default function InterviewPage() {
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
-          {state && !modCfg?.moduleCompleted && answerText.trim() && (
-            <button
-              type="button"
-              onClick={handleSubmitAnswer}
-              disabled={submitting}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-100 px-3 py-1 text-xs font-semibold text-red-800 hover:bg-red-200"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Retry
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (state && !modCfg?.moduleCompleted && answerText.trim()) {
+                handleSubmitAnswer();
+              } else {
+                loadInitial();
+              }
+            }}
+            disabled={submitting || loading}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-100 px-3 py-1 text-xs font-semibold text-red-800 hover:bg-red-200"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </button>
         </div>
       )}
 
@@ -444,8 +468,59 @@ export default function InterviewPage() {
                   <Clock className="h-4 w-4" />
                   {formatTimer(remainingSeconds)}
                 </div>
+
+                <button
+                  type="button"
+                  disabled={exiting || submitting || advancing}
+                  onClick={() => setConfirmExit(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Exit interview
+                </button>
               </div>
             </div>
+
+            {confirmExit && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-800">
+                <span>
+                  Exit this interview? It will be marked <strong>Abandoned</strong> in your history
+                  with no readiness score, and you can start a new interview afterwards.
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={exiting}
+                    onClick={() => setConfirmExit(false)}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exiting}
+                    onClick={handleExitInterview}
+                    className="rounded-lg bg-red-700 px-3 py-1.5 font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+                  >
+                    {exiting ? 'Exiting...' : 'Confirm Exit'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!q && (
+              <div className="mt-5 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                <span>Failed to load the current question for {modCfg?.label}.</span>
+                <button
+                  type="button"
+                  onClick={loadInitial}
+                  className="inline-flex items-center gap-1 rounded-lg bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-200"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Retry
+                </button>
+              </div>
+            )}
 
             {q && (
               <div className="mt-5 space-y-4">

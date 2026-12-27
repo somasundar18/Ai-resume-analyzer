@@ -9,7 +9,9 @@ import {
 } from '../src/modules/interview/config.js';
 import { generateInterviewQuestion } from '../src/modules/ai/service.js';
 import {
+  abandonInterviewSession,
   expireInterviewModule,
+  getActiveInterview,
   nextInterviewModule,
   submitInterviewAnswer,
 } from '../src/modules/interview/service.js';
@@ -66,6 +68,7 @@ describe('Step 5: 5-Module Adaptive Interview (mocked Gemini & DB)', () => {
           interviewStatus: 'IN_PROGRESS',
           moduleStartedAt: new Date(),
         }),
+        update: async () => ({}),
       },
       interviewAnswer: {
         count: async () => 1, // HR requires 3
@@ -94,6 +97,7 @@ describe('Step 5: 5-Module Adaptive Interview (mocked Gemini & DB)', () => {
           interviewStatus: 'IN_PROGRESS',
           moduleStartedAt: new Date(),
         }),
+        update: async () => ({}),
       },
       interviewQuestion: {
         findFirst: async () => ({
@@ -254,5 +258,54 @@ describe('Step 5: 5-Module Adaptive Interview (mocked Gemini & DB)', () => {
     assert.ok(q.inputFormat.length > 0);
     assert.ok(q.outputFormat.length > 0);
     assert.equal(q.constraints.length, 2);
+  });
+
+  it('abandons an active interview with no readiness score and stops resuming it on refresh', async () => {
+    let sessionRecord = {
+      id: 33,
+      userId: 9,
+      targetRole: 'Full Stack Engineer',
+      currentModule: 'CODING',
+      currentQuestion: 1,
+      questionNumber: 11,
+      difficulty: 'medium',
+      completedModules: ['HR', 'TECHNICAL', 'PROJECT'],
+      interviewStatus: 'IN_PROGRESS',
+      readinessScore: null,
+      moduleStartedAt: new Date(),
+    };
+
+    const mockPrisma = {
+      resume: { findFirst: async () => ({ profile: { skills: ['Python'] } }) },
+      interviewSession: {
+        findUnique: async () => sessionRecord,
+        findFirst: async ({ where }) =>
+          sessionRecord.interviewStatus === where.interviewStatus ? sessionRecord : null,
+        update: async ({ data }) => {
+          sessionRecord = { ...sessionRecord, ...data };
+          return sessionRecord;
+        },
+      },
+      interviewQuestion: {
+        findMany: async () => [{ id: 1, questionNumber: 1, questionText: 'Two Sum', answers: [] }],
+      },
+      interviewScore: {
+        findMany: async () => [],
+      },
+    };
+
+    // Before exiting, refresh resumes the active interview
+    const beforeExit = await getActiveInterview(9, { prisma: mockPrisma });
+    assert.equal(beforeExit.active.session.id, 33);
+
+    // Exit interview -> ABANDONED, readinessScore null
+    const exited = await abandonInterviewSession(9, 33, { prisma: mockPrisma });
+    assert.equal(exited.abandoned, true);
+    assert.equal(exited.session.interviewStatus, 'ABANDONED');
+    assert.equal(exited.session.readinessScore, null);
+
+    // After exiting, active interview is null so a new one can be started
+    const afterExit = await getActiveInterview(9, { prisma: mockPrisma });
+    assert.equal(afterExit.active, null);
   });
 });

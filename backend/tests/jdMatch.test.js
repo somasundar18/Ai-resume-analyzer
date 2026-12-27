@@ -7,7 +7,7 @@ import {
   computeWeightedJdScore,
   normalizeSkill,
 } from '../src/modules/job/scoring.js';
-import { analyzeSelectedJd } from '../src/modules/job/service.js';
+import { analyzeSelectedJd, getLatestJdAnalysis, recalculateJdAnalysis } from '../src/modules/job/service.js';
 
 describe('JD & Resume deterministic scoring formulas', () => {
   it('normalizes common skill aliases (JS = JavaScript, NodeJS = Node.js, etc.)', () => {
@@ -176,5 +176,84 @@ describe('JD & Resume deterministic scoring formulas', () => {
     );
 
     assert.equal(transactionCalled, false);
+  });
+
+  it('flags resumeChanged=true when latest JD analysis belongs to an older resume and recalculates against active resume', async () => {
+    let createdCount = 0;
+    const oldAnalysis = {
+      id: 10,
+      userId: 5,
+      resumeId: 1,
+      jobListingId: null,
+      customTitle: 'Backend Engineer',
+      jdText: 'Need Node.js and SQL experience.',
+      finalMatchPercent: 55,
+      createdAt: new Date(),
+      resume: { id: 1, fileName: 'old.pdf', resumeScore: 60, scoreDetails: {} },
+    };
+
+    const mockPrisma = {
+      resume: {
+        findFirst: async () => ({
+          id: 2,
+          userId: 5,
+          rawText: 'Node.js SQL React',
+          profile: {
+            skills: ['Node.js', 'SQL', 'React'],
+            technicalSkills: ['Node.js', 'SQL'],
+            softSkills: [],
+            projects: [{ title: 'API', description: 'Node API', technologies: ['Node.js'] }],
+            experience: [],
+            internships: [],
+            education: [{ degree: 'B.Tech CS', institution: 'NIT', year: '2024' }],
+            certifications: [],
+            achievements: [],
+            embedding: [1, 0],
+          },
+        }),
+      },
+      jdAnalysis: {
+        findFirst: async () => oldAnalysis,
+        findUnique: async () => oldAnalysis,
+      },
+      $transaction: async (fn) =>
+        fn({
+          resume: { update: async () => ({}) },
+          jdAnalysis: {
+            create: async ({ data }) => {
+              createdCount += 1;
+              return { id: 11, ...data, createdAt: new Date() };
+            },
+          },
+          matchResult: { create: async () => ({}) },
+        }),
+    };
+
+    const latestRes = await getLatestJdAnalysis(5, { prisma: mockPrisma });
+    assert.equal(latestRes.analysis, null);
+    assert.equal(latestRes.resumeChanged, true);
+    assert.equal(latestRes.staleAnalysis.id, 10);
+
+    const recalc = await recalculateJdAnalysis(5, 10, {
+      prisma: mockPrisma,
+      aiService: {
+        extractJdRequirements: async () => ({
+          requiredSkills: ['Node.js', 'SQL'],
+          requiredTechnologies: [],
+          requiredExperienceMonths: null,
+          educationRequirement: { required: false, level: null, fields: [] },
+          keywords: ['Node.js'],
+        }),
+        generateEmbedding: async () => [1, 0],
+        generateJdImprovements: async () => ({
+          aiExplanation: 'Strong match with new resume.',
+          improvements: ['Add Docker'],
+        }),
+      },
+    });
+
+    assert.equal(createdCount, 1);
+    assert.equal(recalc.id, 11);
+    assert.equal(recalc.finalMatchPercent, 100);
   });
 });
