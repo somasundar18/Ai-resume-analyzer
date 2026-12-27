@@ -82,6 +82,8 @@ export const batchJobExplanationsSchema = z.object({
 export const interviewQuestionSchema = z.object({
   questionText: z.string().trim().min(5),
   topic: z.string().trim().optional().default(''),
+  inputFormat: z.string().trim().optional().default(''),
+  outputFormat: z.string().trim().optional().default(''),
   constraints: z.array(z.string()).optional().default([]),
   examples: z.array(z.string()).optional().default([]),
 });

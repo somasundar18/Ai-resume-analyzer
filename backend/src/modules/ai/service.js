@@ -370,12 +370,15 @@ export async function generateInterviewQuestion(
     HR: 'Ask a realistic HR / motivation / career goals / workplace scenario question (not behavioral STAR-only; focus on role fit, culture, strengths, and career alignment).',
     TECHNICAL: `Ask a ${difficulty}-difficulty technical question tailored to "${targetRole}" and the candidate's technical skills.`,
     PROJECT: 'Ask a specific, probing question about one of the candidate projects or internships listed in their resume (architecture, trade-offs, challenges, or impact).',
-    CODING: 'Provide one clear algorithmic or data-structure coding problem suitable for the target role, with clear problem statement, constraints, and 1-2 examples. Do NOT include the solution.',
+    CODING:
+      'Ask ONE pure Data Structures & Algorithms (DSA) coding problem (NOT a product, API, SQL, or application-building task). Choose from: arrays, strings, hashing, linked lists, stacks and queues, searching and sorting, recursion, trees, graphs, or basic dynamic programming. Start at easy-to-medium difficulty, solvable within 20 minutes. Include clear problem statement, inputFormat, outputFormat, constraints, and exactly 2 examples (with Input and Output). Do NOT include the solution.',
     COMMUNICATION: 'Ask an open-ended workplace communication prompt (e.g., explaining a complex technical concept to a non-technical stakeholder, handling disagreement, or summarizing a project clearly) meant to be answered verbally.',
   };
 
   const adaptiveNote = lastQa
     ? `Adaptive directive: previous answer scored ${lastQa.score}/100 -> generate a "${adaptiveAction}" question (${difficulty} difficulty). Previous Q: "${lastQa.questionText}".`
+    : module === 'CODING'
+    ? 'Difficulty: easy-to-medium.'
     : `Difficulty: ${difficulty}.`;
 
   const prompt = `You are an expert interviewer for the target role "${targetRole}".
@@ -391,8 +394,10 @@ Return valid JSON matching:
 {
   "questionText": "...",
   "topic": "...",
+  "inputFormat": "...",
+  "outputFormat": "...",
   "constraints": ["..."],
-  "examples": ["..."]
+  "examples": ["Input: ... Output: ...", "Input: ... Output: ..."]
 }`;
 
   return callGeminiJson({

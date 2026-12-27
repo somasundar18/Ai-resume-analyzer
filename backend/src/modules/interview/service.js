@@ -354,6 +354,8 @@ async function advanceOrCompleteSession(prisma, aiService, sessionId, profile, n
         questionText: nextQuestionData.questionText,
         metadata: {
           topic: nextQuestionData.topic,
+          inputFormat: nextQuestionData.inputFormat,
+          outputFormat: nextQuestionData.outputFormat,
           constraints: nextQuestionData.constraints,
           examples: nextQuestionData.examples,
         },
@@ -545,6 +547,8 @@ export async function submitInterviewAnswer(
         questionText: nextQuestionData.questionText,
         metadata: {
           topic: nextQuestionData.topic,
+          inputFormat: nextQuestionData.inputFormat,
+          outputFormat: nextQuestionData.outputFormat,
           constraints: nextQuestionData.constraints,
           examples: nextQuestionData.examples,
         },

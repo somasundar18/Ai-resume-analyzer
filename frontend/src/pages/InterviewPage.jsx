@@ -453,8 +453,20 @@ export default function InterviewPage() {
                   <p className="whitespace-pre-line text-sm font-medium leading-relaxed text-slate-900">
                     {q.questionText}
                   </p>
+                  {q.metadata?.inputFormat && (
+                    <div className="mt-3 text-xs text-slate-700">
+                      <span className="font-semibold">Input Format: </span>
+                      {q.metadata.inputFormat}
+                    </div>
+                  )}
+                  {q.metadata?.outputFormat && (
+                    <div className="mt-1.5 text-xs text-slate-700">
+                      <span className="font-semibold">Output Format: </span>
+                      {q.metadata.outputFormat}
+                    </div>
+                  )}
                   {q.metadata?.constraints?.length > 0 && (
-                    <div className="mt-3 text-xs text-slate-600">
+                    <div className="mt-2 text-xs text-slate-600">
                       <span className="font-semibold">Constraints: </span>
                       {q.metadata.constraints.join(' • ')}
                     </div>

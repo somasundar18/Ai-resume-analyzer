@@ -21,7 +21,7 @@ function getLanguageExtension(lang) {
 }
 
 export default function CodingEditorPanel({
-  languages = ['JavaScript', 'Python', 'Java', 'C++', 'SQL'],
+  languages = ['C++', 'Java', 'Python', 'JavaScript'],
   language,
   onLanguageChange,
   code,

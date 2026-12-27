@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {
   computeAdaptiveStep,
   computeReadinessScore,
+  getCodingLanguagesForProfile,
   INTERVIEW_MODULES,
   MODULE_CONFIG,
 } from '../src/modules/interview/config.js';
+import { generateInterviewQuestion } from '../src/modules/ai/service.js';
 import {
   expireInterviewModule,
   nextInterviewModule,
@@ -201,5 +203,56 @@ describe('Step 5: 5-Module Adaptive Interview (mocked Gemini & DB)', () => {
     assert.equal(upsertedModuleScore, 30); // (90 + 0 + 0) / 3 = 30
     assert.equal(advancedToModule, 'TECHNICAL');
     assert.equal(result.session.currentModule, 'TECHNICAL');
+  });
+
+  it('returns only DSA languages (C++, Java, Python, JavaScript, no SQL) and prioritizes resume skills', () => {
+    const langs = getCodingLanguagesForProfile({
+      technicalSkills: ['SQL', 'Python', 'React'],
+      skills: ['C++'],
+    });
+    assert.equal(langs.includes('SQL'), false);
+    assert.deepEqual(new Set(langs), new Set(['C++', 'Java', 'Python', 'JavaScript']));
+    assert.deepEqual(langs.slice(0, 2), ['C++', 'Python']);
+  });
+
+  it('generates DSA Coding question with input/output format, constraints, and 2 examples', async () => {
+    let capturedPrompt = '';
+    const mockClient = {
+      models: {
+        generateContent: async ({ contents }) => {
+          capturedPrompt = contents;
+          return {
+            text: JSON.stringify({
+              questionText: 'Given an array of integers nums and an integer target, return indices of two numbers that add up to target.',
+              topic: 'Hashing / Arrays',
+              inputFormat: 'First line: n and target. Second line: n space-separated integers.',
+              outputFormat: 'Two 0-based indices i and j.',
+              constraints: ['2 <= nums.length <= 10^4', '-10^9 <= nums[i] <= 10^9'],
+              examples: [
+                'Input: nums = [2,7,11,15], target = 9 Output: [0,1]',
+                'Input: nums = [3,2,4], target = 6 Output: [1,2]',
+              ],
+            }),
+          };
+        },
+      },
+    };
+
+    const q = await generateInterviewQuestion(
+      {
+        module: 'CODING',
+        targetRole: 'Full Stack Engineer',
+        difficulty: 'medium',
+        profile: { technicalSkills: ['Python', 'React'] },
+      },
+      { client: mockClient }
+    );
+
+    assert.match(capturedPrompt, /Data Structures & Algorithms/i);
+    assert.match(capturedPrompt, /easy-to-medium/i);
+    assert.equal(q.examples.length, 2);
+    assert.ok(q.inputFormat.length > 0);
+    assert.ok(q.outputFormat.length > 0);
+    assert.equal(q.constraints.length, 2);
   });
 });

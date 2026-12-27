@@ -39,7 +39,7 @@ export function getRemainingSeconds(moduleStartedAt, durationSeconds, now = new 
 }
 
 export function getCodingLanguagesForProfile(profile) {
-  const allDefaults = ['JavaScript', 'Python', 'Java', 'C++', 'SQL'];
+  const allDefaults = ['C++', 'Java', 'Python', 'JavaScript'];
   const skillText = [
     ...(profile?.technicalSkills || []),
     ...(profile?.skills || []),
