@@ -42,3 +42,28 @@ export const extractedResumeProfileSchema = z.object({
   experience: z.array(workItemSchema).default([]),
   achievements: z.array(z.string().trim().min(1)).default([]),
 });
+
+export const extractedJdSchema = z.object({
+  requiredSkills: z.array(z.string().trim().min(1)).default([]),
+  requiredTechnologies: z.array(z.string().trim().min(1)).default([]),
+  requiredExperienceMonths: z
+    .union([z.number().nonnegative(), z.null()])
+    .optional()
+    .transform((v) => (typeof v === 'number' && v > 0 ? v : null)),
+  educationRequirement: z
+    .object({
+      required: z.boolean().default(false),
+      level: z
+        .union([z.string(), z.null()])
+        .optional()
+        .transform((v) => (v && v.trim() ? v.trim() : null)),
+      fields: z.array(z.string().trim().min(1)).default([]),
+    })
+    .default({ required: false, level: null, fields: [] }),
+  keywords: z.array(z.string().trim().min(1)).default([]),
+});
+
+export const jdImprovementSchema = z.object({
+  aiExplanation: z.string().trim().min(1),
+  improvements: z.array(z.string().trim().min(1)).default([]),
+});

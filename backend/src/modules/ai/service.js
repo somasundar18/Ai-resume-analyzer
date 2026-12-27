@@ -1,7 +1,11 @@
 import { GoogleGenAI } from '@google/genai';
 import { env } from '../../config/env.js';
 import { createHttpError } from '../../middleware/errorHandler.js';
-import { extractedResumeProfileSchema } from './validation.js';
+import {
+  extractedJdSchema,
+  extractedResumeProfileSchema,
+  jdImprovementSchema,
+} from './validation.js';
 
 const EXTRACTION_MODEL = 'gemini-3.5-flash-lite';
 const EMBEDDING_MODEL = 'gemini-embedding-001';
@@ -123,4 +127,133 @@ export async function generateEmbedding(text, options = {}) {
       `AI embedding generation failed: ${err?.message || 'Gemini embedding unavailable'}. Please retry.`
     );
   }
+}
+
+/**
+ * Extracts structured requirements from a Job Description using Gemini.
+ * Never invents requirements not stated in the JD and never returns fallback data.
+ */
+export async function extractJdRequirements(jdText, options = {}) {
+  const client = getClient(options.client);
+
+  const prompt = `You are a strict job description parser. Extract ONLY requirements explicitly stated in the job description below.
+Do NOT invent requirements that are not mentioned.
+- requiredSkills: core functional/technical competencies or skills required (e.g., "Data Structures", "REST API", "Problem Solving", "JavaScript").
+- requiredTechnologies: specific tools, frameworks, databases, cloud platforms, or languages (e.g., "React", "Node.js", "MySQL", "Docker").
+- requiredExperienceMonths: total minimum experience required in months as a number (e.g., 2 years = 24), or null if no experience is required or mentioned.
+- educationRequirement: { "required": true/false, "level": "bachelor"|"master"|"diploma"|null, "fields": ["Computer Science", ...] }. Set required=false if education is not mentioned.
+- keywords: up to 12 important domain/role keywords from the JD.
+
+Return valid JSON only.
+
+Job Description:
+"""
+${String(jdText || '').slice(0, 20000)}
+"""`;
+
+  let responseText;
+  try {
+    const response = await client.models.generateContent({
+      model: EXTRACTION_MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        temperature: 0.1,
+      },
+    });
+    responseText = response?.text;
+  } catch (err) {
+    throw createHttpError(
+      502,
+      `AI JD extraction failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
+    );
+  }
+
+  if (!responseText) {
+    throw createHttpError(502, 'AI JD extraction returned an empty response. Please retry.');
+  }
+
+  let parsedJson;
+  try {
+    parsedJson = JSON.parse(stripJsonFences(responseText));
+  } catch {
+    throw createHttpError(502, 'AI JD extraction returned invalid JSON. Please retry.');
+  }
+
+  const validated = extractedJdSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw createHttpError(
+      502,
+      'AI JD extraction failed schema validation. Please retry.',
+      validated.error.issues
+    );
+  }
+
+  return validated.data;
+}
+
+/**
+ * Generates targeted improvement suggestions and a concise match explanation.
+ */
+export async function generateJdImprovements(
+  { jdText, profile, missingSkills, keywordGaps, finalMatchPercent },
+  options = {}
+) {
+  const client = getClient(options.client);
+
+  const prompt = `You are a technical career coach. Based on the candidate's resume profile, the job description, and the computed gaps, provide:
+1. "aiExplanation": 2-3 sentences summarizing why the candidate scored ${finalMatchPercent}% and their strongest/weakest areas.
+2. "improvements": 3-5 concrete, actionable bullet strings telling the candidate how to close the missing skills and keyword gaps.
+
+Do NOT invent credentials the candidate does not have. Return valid JSON matching:
+{ "aiExplanation": "...", "improvements": ["...", "..."] }
+
+Missing skills: ${JSON.stringify(missingSkills)}
+Keyword gaps: ${JSON.stringify(keywordGaps)}
+Candidate skills: ${JSON.stringify(profile?.skills || [])}
+Candidate technicalSkills: ${JSON.stringify(profile?.technicalSkills || [])}
+JD excerpt:
+"""
+${String(jdText || '').slice(0, 6000)}
+"""`;
+
+  let responseText;
+  try {
+    const response = await client.models.generateContent({
+      model: EXTRACTION_MODEL,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        temperature: 0.2,
+      },
+    });
+    responseText = response?.text;
+  } catch (err) {
+    throw createHttpError(
+      502,
+      `AI improvement generation failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
+    );
+  }
+
+  if (!responseText) {
+    throw createHttpError(502, 'AI improvement generation returned an empty response. Please retry.');
+  }
+
+  let parsedJson;
+  try {
+    parsedJson = JSON.parse(stripJsonFences(responseText));
+  } catch {
+    throw createHttpError(502, 'AI improvement generation returned invalid JSON. Please retry.');
+  }
+
+  const validated = jdImprovementSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw createHttpError(
+      502,
+      'AI improvement generation failed schema validation. Please retry.',
+      validated.error.issues
+    );
+  }
+
+  return validated.data;
 }
