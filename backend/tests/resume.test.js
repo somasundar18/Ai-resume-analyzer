@@ -94,6 +94,7 @@ describe('Resume & AI modules (mocked Gemini and DB)', () => {
       $transaction: async (fn) => {
         const tx = {
           resume: {
+            findFirst: async () => null,
             updateMany: async () => ({ count: 0 }),
             create: async ({ data }) => {
               savedRecord = {

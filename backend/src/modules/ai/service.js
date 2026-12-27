@@ -9,6 +9,8 @@ import {
   interviewQuestionSchema,
   interviewSummarySchema,
   jdImprovementSchema,
+  learningRecommendationsSchema,
+  roadmapSchema,
 } from './validation.js';
 
 const EXTRACTION_MODEL = 'gemini-3.5-flash-lite';
@@ -495,6 +497,84 @@ Return valid JSON: { "overallFeedback": "..." }`;
     schema: interviewSummarySchema,
     temperature: 0.3,
     context: 'generateInterviewSummary',
+    sleep: options.sleep,
+  });
+}
+
+export async function generateLearningRecommendations(
+  { profile, jdGaps = [], jobGaps = [], interviewWeaknesses = [] },
+  options = {}
+) {
+  const client = getClient(options.client);
+
+  const prompt = `You are a technical career mentor. Generate 4-6 personalized learning recommendations based ONLY on the candidate's active resume, JD/job skill gaps, and interview weaknesses below.
+IMPORTANT: Do NOT include or invent any URLs, website links, or external course links. Recommend concrete topics, concepts, and hands-on practice tasks only.
+
+Candidate skills: ${JSON.stringify(profile?.skills || [])}
+Technical skills: ${JSON.stringify(profile?.technicalSkills || [])}
+JD skill & keyword gaps: ${JSON.stringify(jdGaps)}
+Dataset job skill gaps: ${JSON.stringify(jobGaps)}
+Interview weaknesses & low-scoring areas: ${JSON.stringify(interviewWeaknesses)}
+
+Return valid JSON matching:
+{
+  "recommendations": [
+    {
+      "category": "Technical Skill | DSA & Coding | Communication | Project Depth",
+      "title": "...",
+      "description": "...",
+      "priority": "high" | "medium" | "low",
+      "skills": ["..."],
+      "practiceTasks": ["...", "..."]
+    }
+  ]
+}`;
+
+  return callGeminiJson({
+    client,
+    prompt,
+    schema: learningRecommendationsSchema,
+    temperature: 0.3,
+    context: 'generateLearningRecommendations',
+    sleep: options.sleep,
+  });
+}
+
+export async function generateRoadmap(
+  { targetRole, profile, jdGaps = [], jobGaps = [], interviewWeaknesses = [] },
+  options = {}
+) {
+  const client = getClient(options.client);
+
+  const prompt = `You are a technical career mentor. Create a prioritized, phased preparation roadmap for the target role "${targetRole}" based on the candidate's active resume, JD/job skill gaps, and interview weaknesses.
+IMPORTANT: Do NOT include or invent any URLs, website links, or external course links.
+
+Candidate skills: ${JSON.stringify(profile?.skills || [])}
+JD skill & keyword gaps: ${JSON.stringify(jdGaps)}
+Dataset job skill gaps: ${JSON.stringify(jobGaps)}
+Interview weaknesses: ${JSON.stringify(interviewWeaknesses)}
+
+Return valid JSON matching:
+{
+  "summary": "2-3 sentence overview of the roadmap strategy",
+  "phases": [
+    {
+      "phase": "Phase 1: ...",
+      "duration": "Week 1-2",
+      "priority": "high" | "medium" | "low",
+      "focusAreas": ["..."],
+      "tasks": ["...", "..."],
+      "milestone": "..."
+    }
+  ]
+}`;
+
+  return callGeminiJson({
+    client,
+    prompt,
+    schema: roadmapSchema,
+    temperature: 0.3,
+    context: 'generateRoadmap',
     sleep: options.sleep,
   });
 }

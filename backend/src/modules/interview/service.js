@@ -672,3 +672,64 @@ export async function abandonInterviewSession(userId, sessionId, deps = {}) {
     },
   };
 }
+
+export async function getCompletedInterviewFeedback(userId, sessionId = null, deps = {}) {
+  const prisma = deps.prisma || defaultPrisma;
+
+  const completedSessions = await prisma.interviewSession.findMany({
+    where: { userId, interviewStatus: 'COMPLETED' },
+    orderBy: { completedAt: 'desc' },
+    include: {
+      scores: true,
+      answers: {
+        orderBy: { submittedAt: 'asc' },
+      },
+    },
+  });
+
+  if (!completedSessions || completedSessions.length === 0) {
+    return { attempts: [], selected: null };
+  }
+
+  const chosen =
+    (sessionId && completedSessions.find((s) => s.id === Number(sessionId))) ||
+    completedSessions[0];
+
+  const strengthsSet = new Set();
+  const weaknessesSet = new Set();
+
+  for (const ans of chosen.answers || []) {
+    const ev = ans.evaluation || {};
+    for (const s of ev.strengths || []) {
+      if (s && String(s).trim()) strengthsSet.add(String(s).trim());
+    }
+    for (const w of ev.improvements || []) {
+      if (w && String(w).trim()) weaknessesSet.add(String(w).trim());
+    }
+  }
+
+  const weakModules = (chosen.scores || [])
+    .filter((sc) => sc.score < 70)
+    .map((sc) => `Focus on ${sc.module} (scored ${sc.score}%)`);
+
+  return {
+    attempts: completedSessions.map((s) => ({
+      id: s.id,
+      targetRole: s.targetRole,
+      readinessScore: s.readinessScore,
+      completedAt: s.completedAt,
+      startedAt: s.startedAt,
+    })),
+    selected: {
+      id: chosen.id,
+      targetRole: chosen.targetRole,
+      readinessScore: chosen.readinessScore,
+      overallFeedback: chosen.overallFeedback,
+      completedAt: chosen.completedAt,
+      moduleScores: chosen.scores || [],
+      strengths: Array.from(strengthsSet),
+      weaknesses: Array.from(weaknessesSet),
+      suggestions: [...weakModules, ...Array.from(weaknessesSet).slice(0, 5)],
+    },
+  };
+}

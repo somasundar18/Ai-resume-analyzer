@@ -5,16 +5,26 @@ import { createHttpError } from '../../middleware/errorHandler.js';
 import { validate } from '../../middleware/validate.js';
 import { MAX_RESUME_SIZE_BYTES } from '../resume/validation.js';
 import {
+  adminCreateGovJob,
+  adminCreateJob,
+  adminDeleteGovJob,
+  adminDeleteJob,
+  adminGetCandidates,
+  adminGetGovJobs,
+  adminGetJobs,
+  adminOverview,
+  adminUpdateGovJob,
+  adminUpdateJob,
   analyzeJd,
   latestJd,
   listPredefinedJobs,
+  recalculateJd,
   recommendedGovJobs,
   recommendedJobs,
-  recalculateJd,
   retrySuggestions,
   updateGovEligibility,
 } from './controller.js';
-import { eligibilityInfoSchema } from './validation.js';
+import { adminGovJobSchema, adminJobSchema, eligibilityInfoSchema } from './validation.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -35,15 +45,45 @@ function handleOptionalJdUpload(req, res, next) {
 }
 
 const router = Router();
-router.use(authenticate, requireRole('candidate'));
+router.use(authenticate);
 
-router.get('/predefined', listPredefinedJobs);
-router.post('/jd/analyze', handleOptionalJdUpload, analyzeJd);
-router.get('/jd/latest', latestJd);
-router.post('/jd/:analysisId/retry-suggestions', retrySuggestions);
-router.post('/jd/:analysisId/recalculate', recalculateJd);
-router.get('/recommendations/jobs', recommendedJobs);
-router.get('/recommendations/gov-jobs', recommendedGovJobs);
-router.post('/recommendations/gov-jobs/eligibility', validate(eligibilityInfoSchema), updateGovEligibility);
+// Candidate endpoints
+router.get('/predefined', requireRole('candidate'), listPredefinedJobs);
+router.post('/jd/analyze', requireRole('candidate'), handleOptionalJdUpload, analyzeJd);
+router.get('/jd/latest', requireRole('candidate'), latestJd);
+router.post('/jd/:analysisId/retry-suggestions', requireRole('candidate'), retrySuggestions);
+router.post('/jd/:analysisId/recalculate', requireRole('candidate'), recalculateJd);
+router.get('/recommendations/jobs', requireRole('candidate'), recommendedJobs);
+router.get('/recommendations/gov-jobs', requireRole('candidate'), recommendedGovJobs);
+router.post(
+  '/recommendations/gov-jobs/eligibility',
+  requireRole('candidate'),
+  validate(eligibilityInfoSchema),
+  updateGovEligibility
+);
+
+// Admin endpoints
+router.get('/admin/overview', requireRole('admin'), adminOverview);
+router.get('/admin/jobs', requireRole('admin'), adminGetJobs);
+router.post('/admin/jobs', requireRole('admin'), validate(adminJobSchema), adminCreateJob);
+router.put('/admin/jobs/:id', requireRole('admin'), validate(adminJobSchema), adminUpdateJob);
+router.delete('/admin/jobs/:id', requireRole('admin'), adminDeleteJob);
+
+router.get('/admin/government-jobs', requireRole('admin'), adminGetGovJobs);
+router.post(
+  '/admin/government-jobs',
+  requireRole('admin'),
+  validate(adminGovJobSchema),
+  adminCreateGovJob
+);
+router.put(
+  '/admin/government-jobs/:id',
+  requireRole('admin'),
+  validate(adminGovJobSchema),
+  adminUpdateGovJob
+);
+router.delete('/admin/government-jobs/:id', requireRole('admin'), adminDeleteGovJob);
+
+router.get('/admin/candidates', requireRole('admin'), adminGetCandidates);
 
 export default router;

@@ -114,6 +114,12 @@ export async function processResumeUpload(userId, file, deps = {}) {
 
   try {
     const resume = await prisma.$transaction(async (tx) => {
+      const previousActive = await tx.resume.findFirst({
+        where: { userId, isActive: true },
+        orderBy: { createdAt: 'desc' },
+        include: { profile: { select: { eligibilityInfo: true } } },
+      });
+
       await tx.resume.updateMany({
         where: { userId, isActive: true },
         data: { isActive: false },
@@ -138,6 +144,7 @@ export async function processResumeUpload(userId, file, deps = {}) {
               certifications: extractedProfile.certifications,
               experience: extractedProfile.experience,
               achievements: extractedProfile.achievements,
+              eligibilityInfo: previousActive?.profile?.eligibilityInfo ?? undefined,
               embedding,
             },
           },

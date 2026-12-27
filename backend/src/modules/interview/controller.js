@@ -2,6 +2,7 @@ import {
   abandonInterviewSession,
   expireInterviewModule,
   getActiveInterview,
+  getCompletedInterviewFeedback,
   getInterviewHistory,
   nextInterviewModule,
   startInterviewSession,
@@ -65,6 +66,15 @@ export async function expireModule(req, res, next) {
 export async function exitInterview(req, res, next) {
   try {
     const result = await abandonInterviewSession(req.user.id, req.params.sessionId);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function feedback(req, res, next) {
+  try {
+    const result = await getCompletedInterviewFeedback(req.user.id, req.query.sessionId || null);
     res.json(result);
   } catch (err) {
     next(err);

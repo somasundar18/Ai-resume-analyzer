@@ -116,3 +116,34 @@ export const interviewEvaluationSchema = z.object({
 export const interviewSummarySchema = z.object({
   overallFeedback: z.string().trim().min(1),
 });
+
+export const learningRecommendationsSchema = z.object({
+  recommendations: z
+    .array(
+      z.object({
+        category: z.string().trim().min(1),
+        title: z.string().trim().min(1),
+        description: z.string().trim().min(1),
+        priority: z.enum(['high', 'medium', 'low']).default('medium'),
+        skills: z.array(z.string().trim().min(1)).default([]),
+        practiceTasks: z.array(z.string().trim().min(1)).default([]),
+      })
+    )
+    .min(1),
+});
+
+export const roadmapSchema = z.object({
+  summary: z.string().trim().min(1),
+  phases: z
+    .array(
+      z.object({
+        phase: z.string().trim().min(1),
+        duration: z.string().trim().min(1),
+        priority: z.enum(['high', 'medium', 'low']).default('high'),
+        focusAreas: z.array(z.string().trim().min(1)).default([]),
+        tasks: z.array(z.string().trim().min(1)).default([]),
+        milestone: z.string().trim().optional().default(''),
+      })
+    )
+    .min(1),
+});

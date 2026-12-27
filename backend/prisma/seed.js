@@ -3,11 +3,11 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { env } from '../src/config/env.js';
-import { prisma } from '../src/config/prisma.js';
+import { prisma as defaultPrisma } from '../src/config/prisma.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-async function seedAdmin() {
+export async function seedAdmin(prisma = defaultPrisma) {
   if (!env.adminEmail || !env.adminPassword) {
     console.warn('[Seed] ADMIN_EMAIL or ADMIN_PASSWORD not set in .env; skipping admin seed.');
     return;
@@ -33,109 +33,87 @@ async function seedAdmin() {
   console.log(`[Seed] Admin ensured: ${env.adminEmail}`);
 }
 
-async function seedJobs() {
+export async function seedJobs(prisma = defaultPrisma, customJobs = null) {
   const jobsPath = path.resolve(__dirname, '../data/jobs.json');
-  if (!fs.existsSync(jobsPath)) return;
+  const jobs = customJobs || (fs.existsSync(jobsPath) ? JSON.parse(fs.readFileSync(jobsPath, 'utf-8')) : []);
 
-  const jobs = JSON.parse(fs.readFileSync(jobsPath, 'utf-8'));
   for (const job of jobs) {
-    await prisma.jobListing.upsert({
-      where: { slug: job.slug },
-      update: {
-        company: job.company,
-        title: job.title,
-        location: job.location,
-        jdText: job.jdText,
-        requiredSkills: job.requiredSkills,
-        preferredTechnologies: job.preferredTechnologies || [],
-        educationReq: job.educationReq || null,
-        experienceMin: job.experienceMin ?? 0,
-        experienceMax: job.experienceMax ?? null,
-        closingDate: job.closingDate ? new Date(job.closingDate) : null,
-        lastVerified: job.lastVerified ? new Date(job.lastVerified) : null,
-        isPredefined: true,
-        isActive: true,
-      },
-      create: {
-        slug: job.slug,
-        company: job.company,
-        title: job.title,
-        location: job.location,
-        jdText: job.jdText,
-        requiredSkills: job.requiredSkills,
-        preferredTechnologies: job.preferredTechnologies || [],
-        educationReq: job.educationReq || null,
-        experienceMin: job.experienceMin ?? 0,
-        experienceMax: job.experienceMax ?? null,
-        closingDate: job.closingDate ? new Date(job.closingDate) : null,
-        lastVerified: job.lastVerified ? new Date(job.lastVerified) : null,
-        isPredefined: true,
-        isActive: true,
-      },
-    });
+    const existing = await prisma.jobListing.findUnique({ where: { slug: job.slug } });
+    if (existing && (existing.isAdminModified || existing.isDeleted)) {
+      continue;
+    }
+
+    const payload = {
+      company: job.company,
+      title: job.title,
+      location: job.location,
+      jdText: job.jdText,
+      requiredSkills: job.requiredSkills,
+      preferredTechnologies: job.preferredTechnologies || [],
+      educationReq: job.educationReq || null,
+      experienceMin: job.experienceMin ?? 0,
+      experienceMax: job.experienceMax ?? null,
+      closingDate: job.closingDate ? new Date(job.closingDate) : null,
+      lastVerified: job.lastVerified ? new Date(job.lastVerified) : null,
+      isPredefined: true,
+      isActive: true,
+    };
+
+    if (existing) {
+      await prisma.jobListing.update({ where: { id: existing.id }, data: payload });
+    } else {
+      await prisma.jobListing.create({ data: { slug: job.slug, ...payload } });
+    }
   }
-  console.log(`[Seed] Seeded ${jobs.length} job_listings`);
+  console.log(`[Seed] Processed ${jobs.length} job_listings (preserving admin edits/deletes)`);
 }
 
-async function seedGovernmentJobs() {
+export async function seedGovernmentJobs(prisma = defaultPrisma, customGovJobs = null) {
   const govPath = path.resolve(__dirname, '../data/government_jobs.json');
-  if (!fs.existsSync(govPath)) return;
+  const govJobs =
+    customGovJobs || (fs.existsSync(govPath) ? JSON.parse(fs.readFileSync(govPath, 'utf-8')) : []);
 
-  const govJobs = JSON.parse(fs.readFileSync(govPath, 'utf-8'));
   for (const item of govJobs) {
-    const govJob = await prisma.governmentJob.upsert({
-      where: { slug: item.slug },
-      update: {
-        organization: item.organization,
-        title: item.title,
-        qualification: item.qualification,
-        requiredSkills: item.requiredSkills,
-        recruitmentProcess: item.recruitmentProcess,
-        officialNotificationUrl: item.officialNotificationUrl,
-        closingDate: item.closingDate ? new Date(item.closingDate) : null,
-        lastVerified: item.lastVerified ? new Date(item.lastVerified) : null,
-        isActive: true,
-      },
-      create: {
-        slug: item.slug,
-        organization: item.organization,
-        title: item.title,
-        qualification: item.qualification,
-        requiredSkills: item.requiredSkills,
-        recruitmentProcess: item.recruitmentProcess,
-        officialNotificationUrl: item.officialNotificationUrl,
-        closingDate: item.closingDate ? new Date(item.closingDate) : null,
-        lastVerified: item.lastVerified ? new Date(item.lastVerified) : null,
-        isActive: true,
-      },
-    });
+    const existing = await prisma.governmentJob.findUnique({ where: { slug: item.slug } });
+    if (existing && (existing.isAdminModified || existing.isDeleted)) {
+      continue;
+    }
+
+    const govPayload = {
+      organization: item.organization,
+      title: item.title,
+      qualification: item.qualification,
+      requiredSkills: item.requiredSkills,
+      recruitmentProcess: item.recruitmentProcess,
+      officialNotificationUrl: item.officialNotificationUrl,
+      closingDate: item.closingDate ? new Date(item.closingDate) : null,
+      lastVerified: item.lastVerified ? new Date(item.lastVerified) : null,
+      isActive: true,
+    };
+
+    const govJob = existing
+      ? await prisma.governmentJob.update({ where: { id: existing.id }, data: govPayload })
+      : await prisma.governmentJob.create({ data: { slug: item.slug, ...govPayload } });
 
     if (item.eligibilityRules) {
+      const rulePayload = {
+        minAge: item.eligibilityRules.minAge ?? null,
+        maxAge: item.eligibilityRules.maxAge ?? null,
+        minPercentage: item.eligibilityRules.minPercentage ?? null,
+        degreeRequired: item.eligibilityRules.degreeRequired ?? true,
+        allowedBranches: item.eligibilityRules.allowedBranches ?? [],
+        minExperienceYears: item.eligibilityRules.minExperienceYears ?? 0,
+        extraRequirements: item.eligibilityRules.extraRequirements ?? null,
+      };
+
       await prisma.eligibilityRule.upsert({
         where: { governmentJobId: govJob.id },
-        update: {
-          minAge: item.eligibilityRules.minAge ?? null,
-          maxAge: item.eligibilityRules.maxAge ?? null,
-          minPercentage: item.eligibilityRules.minPercentage ?? null,
-          degreeRequired: item.eligibilityRules.degreeRequired ?? true,
-          allowedBranches: item.eligibilityRules.allowedBranches ?? [],
-          minExperienceYears: item.eligibilityRules.minExperienceYears ?? 0,
-          extraRequirements: item.eligibilityRules.extraRequirements ?? null,
-        },
-        create: {
-          governmentJobId: govJob.id,
-          minAge: item.eligibilityRules.minAge ?? null,
-          maxAge: item.eligibilityRules.maxAge ?? null,
-          minPercentage: item.eligibilityRules.minPercentage ?? null,
-          degreeRequired: item.eligibilityRules.degreeRequired ?? true,
-          allowedBranches: item.eligibilityRules.allowedBranches ?? [],
-          minExperienceYears: item.eligibilityRules.minExperienceYears ?? 0,
-          extraRequirements: item.eligibilityRules.extraRequirements ?? null,
-        },
+        update: rulePayload,
+        create: { governmentJobId: govJob.id, ...rulePayload },
       });
     }
   }
-  console.log(`[Seed] Seeded ${govJobs.length} government_jobs + eligibility_rules`);
+  console.log(`[Seed] Processed ${govJobs.length} government_jobs (preserving admin edits/deletes)`);
 }
 
 async function main() {
@@ -144,11 +122,16 @@ async function main() {
   await seedGovernmentJobs();
 }
 
-main()
-  .catch((err) => {
-    console.error('[Seed Error]', err);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main()
+    .catch((err) => {
+      console.error('[Seed Error]', err);
+      process.exit(1);
+    })
+    .finally(async () => {
+      await defaultPrisma.$disconnect();
+    });
+}

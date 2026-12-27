@@ -18,7 +18,7 @@ import {
 export async function getPredefinedJobs(deps = {}) {
   const prisma = deps.prisma || defaultPrisma;
   return prisma.jobListing.findMany({
-    where: { isPredefined: true, isActive: true },
+    where: { isPredefined: true, isActive: true, isDeleted: false },
     orderBy: { id: 'asc' },
   });
 }
@@ -312,7 +312,7 @@ export async function getRecommendedJobs(userId, deps = {}) {
   }
 
   const jobs = await prisma.jobListing.findMany({
-    where: { isActive: true },
+    where: { isActive: true, isDeleted: false },
     orderBy: { id: 'asc' },
   });
 
@@ -440,7 +440,7 @@ export async function getRecommendedGovJobs(userId, deps = {}) {
   }
 
   const govJobs = await prisma.governmentJob.findMany({
-    where: { isActive: true },
+    where: { isActive: true, isDeleted: false },
     include: { eligibilityRule: true },
     orderBy: { id: 'asc' },
   });

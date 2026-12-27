@@ -110,6 +110,8 @@ model JobListing {
   lastVerified          DateTime? @map("last_verified")
   isPredefined          Boolean   @default(true) @map("is_predefined")
   isActive              Boolean  @default(true) @map("is_active")
+  isAdminModified       Boolean  @default(false) @map("is_admin_modified")
+  isDeleted             Boolean  @default(false) @map("is_deleted")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
@@ -131,6 +133,8 @@ model GovernmentJob {
   closingDate             DateTime? @map("closing_date")
   lastVerified            DateTime? @map("last_verified")
   isActive                Boolean   @default(true) @map("is_active")
+  isAdminModified         Boolean   @default(false) @map("is_admin_modified")
+  isDeleted               Boolean   @default(false) @map("is_deleted")
   createdAt               DateTime @default(now()) @map("created_at")
   updatedAt               DateTime @updatedAt @map("updated_at")
 
@@ -297,6 +301,7 @@ model InterviewScore {
 model Recommendation {
   id          Int      @id @default(autoincrement())
   userId      Int      @map("user_id")
+  resumeId    Int?     @map("resume_id")
   category    String
   title       String
   description String   @db.Text
@@ -315,6 +320,7 @@ model Recommendation {
 model Roadmap {
   id         Int      @id @default(autoincrement())
   userId     Int      @map("user_id")
+  resumeId   Int?     @map("resume_id")
   targetRole String?  @map("target_role")
   phases     Json
   summary    String?  @db.LongText
