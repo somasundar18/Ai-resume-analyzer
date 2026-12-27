@@ -4,13 +4,20 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import mammoth from 'mammoth';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+import { env } from '../../config/env.js';
 import { prisma as defaultPrisma } from '../../config/prisma.js';
 import { createHttpError } from '../../middleware/errorHandler.js';
 import * as defaultAiService from '../ai/service.js';
 import { MAX_RESUME_SIZE_BYTES } from './validation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const UPLOADS_DIR = path.resolve(__dirname, '../../../uploads/resumes');
+const DEFAULT_UPLOADS_DIR = path.resolve(__dirname, '../../../uploads/resumes');
+
+export function resolveUploadsDir(overrideDir) {
+  if (overrideDir) return path.resolve(overrideDir);
+  if (env.uploadsDir) return path.resolve(env.uploadsDir);
+  return DEFAULT_UPLOADS_DIR;
+}
 
 /**
  * Inspects file magic bytes and internal structure to determine the real file type.
@@ -104,7 +111,7 @@ export async function processResumeUpload(userId, file, deps = {}) {
   const extractedProfile = await aiService.extractResumeProfile(rawText);
   const embedding = await aiService.generateEmbedding(rawText);
 
-  const uploadsDir = deps.uploadsDir || UPLOADS_DIR;
+  const uploadsDir = resolveUploadsDir(deps.uploadsDir);
   await fs.mkdir(uploadsDir, { recursive: true });
   const generatedName = `${crypto.randomUUID()}.${fileType}`;
   const savedPath = path.join(uploadsDir, generatedName);

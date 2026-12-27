@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'career_pulse_token';
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
 export function getToken() {
   if (typeof localStorage !== 'undefined' && localStorage.getItem(TOKEN_KEY)) {
@@ -32,7 +33,8 @@ export async function apiFetch(path, options = {}) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(path, {
+  const url = /^https?:\/\//i.test(path) ? path : `${API_BASE}${path}`;
+  const response = await fetch(url, {
     ...options,
     headers,
   });

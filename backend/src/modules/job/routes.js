@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { authenticate, requireRole } from '../../middleware/auth.js';
 import { createHttpError } from '../../middleware/errorHandler.js';
+import { aiEndpointLimiter } from '../../middleware/rateLimit.js';
 import { validate } from '../../middleware/validate.js';
 import { MAX_RESUME_SIZE_BYTES } from '../resume/validation.js';
 import {
@@ -49,12 +50,12 @@ router.use(authenticate);
 
 // Candidate endpoints
 router.get('/predefined', requireRole('candidate'), listPredefinedJobs);
-router.post('/jd/analyze', requireRole('candidate'), handleOptionalJdUpload, analyzeJd);
+router.post('/jd/analyze', aiEndpointLimiter, requireRole('candidate'), handleOptionalJdUpload, analyzeJd);
 router.get('/jd/latest', requireRole('candidate'), latestJd);
-router.post('/jd/:analysisId/retry-suggestions', requireRole('candidate'), retrySuggestions);
-router.post('/jd/:analysisId/recalculate', requireRole('candidate'), recalculateJd);
-router.get('/recommendations/jobs', requireRole('candidate'), recommendedJobs);
-router.get('/recommendations/gov-jobs', requireRole('candidate'), recommendedGovJobs);
+router.post('/jd/:analysisId/retry-suggestions', aiEndpointLimiter, requireRole('candidate'), retrySuggestions);
+router.post('/jd/:analysisId/recalculate', aiEndpointLimiter, requireRole('candidate'), recalculateJd);
+router.get('/recommendations/jobs', aiEndpointLimiter, requireRole('candidate'), recommendedJobs);
+router.get('/recommendations/gov-jobs', aiEndpointLimiter, requireRole('candidate'), recommendedGovJobs);
 router.post(
   '/recommendations/gov-jobs/eligibility',
   requireRole('candidate'),

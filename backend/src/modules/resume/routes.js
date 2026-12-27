@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { authenticate, requireRole } from '../../middleware/auth.js';
 import { createHttpError } from '../../middleware/errorHandler.js';
+import { aiEndpointLimiter } from '../../middleware/rateLimit.js';
 import { getMyProfile, uploadResume } from './controller.js';
 import { MAX_RESUME_SIZE_BYTES } from './validation.js';
 
@@ -29,7 +30,7 @@ const router = Router();
 
 router.use(authenticate, requireRole('candidate'));
 
-router.post('/upload', handleUploadMiddleware, uploadResume);
+router.post('/upload', aiEndpointLimiter, handleUploadMiddleware, uploadResume);
 router.get('/profile', getMyProfile);
 
 export default router;
