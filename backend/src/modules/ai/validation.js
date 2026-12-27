@@ -78,3 +78,39 @@ export const batchJobExplanationsSchema = z.object({
     )
     .min(1),
 });
+
+export const interviewQuestionSchema = z.object({
+  questionText: z.string().trim().min(5),
+  topic: z.string().trim().optional().default(''),
+  constraints: z.array(z.string()).optional().default([]),
+  examples: z.array(z.string()).optional().default([]),
+});
+
+export const interviewEvaluationSchema = z.object({
+  score: z.coerce.number().min(0).max(100),
+  feedback: z.string().trim().min(1),
+  strengths: z.array(z.string()).default([]),
+  improvements: z.array(z.string()).default([]),
+  codingDetails: z
+    .object({
+      logic: z.string().optional().default(''),
+      correctness: z.string().optional().default(''),
+      timeComplexity: z.string().optional().default(''),
+      spaceComplexity: z.string().optional().default(''),
+      edgeCases: z.string().optional().default(''),
+      codeQuality: z.string().optional().default(''),
+    })
+    .optional(),
+  communicationDetails: z
+    .object({
+      clarity: z.string().optional().default(''),
+      structure: z.string().optional().default(''),
+      fluency: z.string().optional().default(''),
+      relevance: z.string().optional().default(''),
+    })
+    .optional(),
+});
+
+export const interviewSummarySchema = z.object({
+  overallFeedback: z.string().trim().min(1),
+});

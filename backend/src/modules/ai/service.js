@@ -5,6 +5,9 @@ import {
   batchJobExplanationsSchema,
   extractedJdSchema,
   extractedResumeProfileSchema,
+  interviewEvaluationSchema,
+  interviewQuestionSchema,
+  interviewSummarySchema,
   jdImprovementSchema,
 } from './validation.js';
 
@@ -408,4 +411,236 @@ Government jobs: ${JSON.stringify(summaries)}`;
     map[item.id] = item.explanation;
   }
   return map;
+}
+
+/**
+ * Generates an interview question for the given module, targetRole, difficulty, and resume.
+ */
+export async function generateInterviewQuestion(
+  { module, targetRole, difficulty, adaptiveAction, profile, previousQuestions = [], lastQa = null },
+  options = {}
+) {
+  const client = getClient(options.client);
+
+  const moduleInstructions = {
+    HR: 'Ask a realistic HR / motivation / career goals / workplace scenario question (not behavioral STAR-only; focus on role fit, culture, strengths, and career alignment).',
+    TECHNICAL: `Ask a ${difficulty}-difficulty technical question tailored to "${targetRole}" and the candidate's technical skills.`,
+    PROJECT: 'Ask a specific, probing question about one of the candidate projects or internships listed in their resume (architecture, trade-offs, challenges, or impact).',
+    CODING: 'Provide one clear algorithmic or data-structure coding problem suitable for the target role, with clear problem statement, constraints, and 1-2 examples. Do NOT include the solution.',
+    COMMUNICATION: 'Ask an open-ended workplace communication prompt (e.g., explaining a complex technical concept to a non-technical stakeholder, handling disagreement, or summarizing a project clearly) meant to be answered verbally.',
+  };
+
+  const adaptiveNote = lastQa
+    ? `Adaptive directive: previous answer scored ${lastQa.score}/100 -> generate a "${adaptiveAction}" question (${difficulty} difficulty). Previous Q: "${lastQa.questionText}".`
+    : `Difficulty: ${difficulty}.`;
+
+  const prompt = `You are an expert interviewer for the target role "${targetRole}".
+Module: ${module}. ${moduleInstructions[module] || ''}
+${adaptiveNote}
+Avoid repeating previous questions: ${JSON.stringify(previousQuestions)}.
+Candidate resume context:
+- Skills: ${JSON.stringify(profile?.technicalSkills || profile?.skills || [])}
+- Projects: ${JSON.stringify((profile?.projects || []).slice(0, 3))}
+- Experience/Internships: ${JSON.stringify([...(profile?.experience || []), ...(profile?.internships || [])].slice(0, 3))}
+
+Return valid JSON matching:
+{
+  "questionText": "...",
+  "topic": "...",
+  "constraints": ["..."],
+  "examples": ["..."]
+}`;
+
+  let responseText;
+  try {
+    const response = await client.models.generateContent({
+      model: EXTRACTION_MODEL,
+      contents: prompt,
+      config: { responseMimeType: 'application/json', temperature: 0.4 },
+    });
+    responseText = response?.text;
+  } catch (err) {
+    throw createHttpError(
+      502,
+      `AI question generation failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
+    );
+  }
+
+  if (!responseText) {
+    throw createHttpError(502, 'AI question generation returned an empty response. Please retry.');
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(stripJsonFences(responseText));
+  } catch {
+    throw createHttpError(502, 'AI question generation returned invalid JSON. Please retry.');
+  }
+
+  const validated = interviewQuestionSchema.safeParse(parsed);
+  if (!validated.success) {
+    throw createHttpError(
+      502,
+      'AI question generation failed schema validation. Please retry.',
+      validated.error.issues
+    );
+  }
+
+  return validated.data;
+}
+
+/**
+ * Evaluates a candidate's answer for HR, TECHNICAL, PROJECT, CODING, or COMMUNICATION.
+ * Never returns a fake score on failure.
+ */
+export async function evaluateInterviewAnswer(
+  { module, targetRole, questionText, answerText, language = null },
+  options = {}
+) {
+  const client = getClient(options.client);
+
+  let extraSchemaHint = '';
+  let extraCriteria = '';
+  if (module === 'CODING') {
+    extraCriteria = `Evaluate the ${language || 'code'} submission on: logic, correctness, timeComplexity, spaceComplexity, edgeCases, and codeQuality. Do NOT execute code.`;
+    extraSchemaHint = `,
+  "codingDetails": {
+    "logic": "...",
+    "correctness": "...",
+    "timeComplexity": "...",
+    "spaceComplexity": "...",
+    "edgeCases": "...",
+    "codeQuality": "..."
+  }`;
+  } else if (module === 'COMMUNICATION') {
+    extraCriteria = 'Evaluate the spoken/written transcript on clarity, structure, fluency, and relevance.';
+    extraSchemaHint = `,
+  "communicationDetails": {
+    "clarity": "...",
+    "structure": "...",
+    "fluency": "...",
+    "relevance": "..."
+  }`;
+  }
+
+  const prompt = `You are a strict interviewer evaluating a candidate for "${targetRole}" in the ${module} module.
+${extraCriteria}
+Score strictly from 0 to 100 (integer or 1 decimal). Empty, off-topic, or non-answers must score below 20.
+
+Question:
+"""
+${questionText}
+"""
+
+Candidate Answer${language ? ` (${language})` : ''}:
+"""
+${String(answerText || '').slice(0, 15000)}
+"""
+
+Return valid JSON matching:
+{
+  "score": 0,
+  "feedback": "...",
+  "strengths": ["..."],
+  "improvements": ["..."]${extraSchemaHint}
+}`;
+
+  let responseText;
+  try {
+    const response = await client.models.generateContent({
+      model: EXTRACTION_MODEL,
+      contents: prompt,
+      config: { responseMimeType: 'application/json', temperature: 0.2 },
+    });
+    responseText = response?.text;
+  } catch (err) {
+    throw createHttpError(
+      502,
+      `AI answer evaluation failed: ${err?.message || 'Gemini service unavailable'}. Your answer was kept—please retry.`
+    );
+  }
+
+  if (!responseText) {
+    throw createHttpError(
+      502,
+      'AI answer evaluation returned an empty response. Your answer was kept—please retry.'
+    );
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(stripJsonFences(responseText));
+  } catch {
+    throw createHttpError(
+      502,
+      'AI answer evaluation returned invalid JSON. Your answer was kept—please retry.'
+    );
+  }
+
+  const validated = interviewEvaluationSchema.safeParse(parsed);
+  if (!validated.success) {
+    throw createHttpError(
+      502,
+      'AI answer evaluation failed schema validation. Your answer was kept—please retry.',
+      validated.error.issues
+    );
+  }
+
+  return {
+    ...validated.data,
+    score: Math.round(validated.data.score * 10) / 10,
+  };
+}
+
+/**
+ * Generates an overall interview summary from the 5 module scores and readiness score.
+ */
+export async function generateInterviewSummary(
+  { targetRole, moduleScores, readinessScore },
+  options = {}
+) {
+  const client = getClient(options.client);
+
+  const prompt = `Summarize this candidate's 5-module interview performance for "${targetRole}".
+Overall Readiness Score (computed by backend): ${readinessScore}/100.
+Module Scores: ${JSON.stringify(moduleScores)}.
+Write 3-4 concise, constructive sentences highlighting strongest modules, weakest areas, and next preparation steps.
+Return valid JSON: { "overallFeedback": "..." }`;
+
+  let responseText;
+  try {
+    const response = await client.models.generateContent({
+      model: EXTRACTION_MODEL,
+      contents: prompt,
+      config: { responseMimeType: 'application/json', temperature: 0.3 },
+    });
+    responseText = response?.text;
+  } catch (err) {
+    throw createHttpError(
+      502,
+      `AI interview summary failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
+    );
+  }
+
+  if (!responseText) {
+    throw createHttpError(502, 'AI interview summary returned an empty response. Please retry.');
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(stripJsonFences(responseText));
+  } catch {
+    throw createHttpError(502, 'AI interview summary returned invalid JSON. Please retry.');
+  }
+
+  const validated = interviewSummarySchema.safeParse(parsed);
+  if (!validated.success) {
+    throw createHttpError(
+      502,
+      'AI interview summary failed schema validation. Please retry.',
+      validated.error.issues
+    );
+  }
+
+  return validated.data;
 }
