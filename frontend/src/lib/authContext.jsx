@@ -30,9 +30,22 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const logout = useCallback(() => {
+    setToken(null);
+    setUser(null);
+  }, []);
+
   useEffect(() => {
     loadUser();
   }, [loadUser]);
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      logout();
+    };
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
+  }, [logout]);
 
   const login = async (email, password) => {
     const data = await apiFetch('/api/auth/login', {
@@ -52,11 +65,6 @@ export function AuthProvider({ children }) {
     setToken(data.token);
     setUser(data.user);
     return data;
-  };
-
-  const logout = () => {
-    setToken(null);
-    setUser(null);
   };
 
   return (

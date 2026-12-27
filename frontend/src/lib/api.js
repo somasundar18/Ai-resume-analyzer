@@ -1,14 +1,22 @@
 const TOKEN_KEY = 'career_pulse_token';
 
 export function getToken() {
-  return localStorage.getItem(TOKEN_KEY);
+  if (typeof localStorage !== 'undefined' && localStorage.getItem(TOKEN_KEY)) {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+  return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(TOKEN_KEY) : null;
 }
 
 export function setToken(token) {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-  } else {
+  if (typeof localStorage !== 'undefined') {
     localStorage.removeItem(TOKEN_KEY);
+  }
+  if (typeof sessionStorage !== 'undefined') {
+    if (token) {
+      sessionStorage.setItem(TOKEN_KEY, token);
+    } else {
+      sessionStorage.removeItem(TOKEN_KEY);
+    }
   }
 }
 
@@ -33,6 +41,13 @@ export async function apiFetch(path, options = {}) {
   const data = contentType.includes('application/json')
     ? await response.json()
     : await response.text();
+
+  if (response.status === 401 && !String(path).startsWith('/api/auth/login')) {
+    setToken(null);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+    }
+  }
 
   if (!response.ok) {
     const message =

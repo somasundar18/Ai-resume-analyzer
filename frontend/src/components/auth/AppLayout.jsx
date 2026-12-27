@@ -44,7 +44,7 @@ export default function AppLayout({ title, subtitle, children }) {
 
   const handleLogout = () => {
     logout();
-    navigate('/login');
+    navigate('/login', { replace: true });
   };
 
   return (
