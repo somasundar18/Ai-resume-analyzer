@@ -84,13 +84,18 @@ export async function analyzeSelectedJd(userId, payload, file = null, deps = {})
     jdExtracted
   );
 
-  const aiFeedback = await aiService.generateJdImprovements({
-    jdText,
-    profile: latestResume.profile,
-    missingSkills: scored.missingSkills,
-    keywordGaps,
-    finalMatchPercent: scored.finalMatchPercent,
-  });
+  let aiFeedback = null;
+  try {
+    aiFeedback = await aiService.generateJdImprovements({
+      jdText,
+      profile: latestResume.profile,
+      missingSkills: scored.missingSkills,
+      keywordGaps,
+      finalMatchPercent: scored.finalMatchPercent,
+    });
+  } catch (err) {
+    console.warn('[JD Match] Improvement suggestions failed, saving scores without suggestions:', err?.message);
+  }
 
   const saved = await prisma.$transaction(async (tx) => {
     await tx.resume.update({
@@ -120,10 +125,10 @@ export async function analyzeSelectedJd(userId, payload, file = null, deps = {})
         keywordGaps,
         relevantExperience,
         relevantProjects,
-        improvements: aiFeedback.improvements,
+        improvements: aiFeedback ? aiFeedback.improvements : [],
         aiUsed: true,
         isFallback: false,
-        aiExplanation: aiFeedback.aiExplanation,
+        aiExplanation: aiFeedback ? aiFeedback.aiExplanation : null,
       },
     });
 
@@ -136,7 +141,7 @@ export async function analyzeSelectedJd(userId, payload, file = null, deps = {})
         matchPercent: scored.finalMatchPercent,
         matchingSkills: scored.matchingSkills,
         missingSkills: scored.missingSkills,
-        aiExplanation: aiFeedback.aiExplanation,
+        aiExplanation: aiFeedback ? aiFeedback.aiExplanation : null,
         isFallback: false,
       },
     });
@@ -145,6 +150,48 @@ export async function analyzeSelectedJd(userId, payload, file = null, deps = {})
   });
 
   return formatAnalysisResponse(saved, scored.breakdown, resumeScoreResult);
+}
+
+export async function retryJdSuggestions(userId, analysisId, deps = {}) {
+  const prisma = deps.prisma || defaultPrisma;
+  const aiService = deps.aiService || defaultAiService;
+
+  const analysis = await prisma.jdAnalysis.findUnique({
+    where: { id: Number(analysisId) },
+    include: {
+      resume: {
+        include: { profile: true },
+      },
+    },
+  });
+
+  if (!analysis || analysis.userId !== userId) {
+    throw createHttpError(404, 'JD analysis not found.');
+  }
+
+  const aiFeedback = await aiService.generateJdImprovements({
+    jdText: analysis.jdText,
+    profile: analysis.resume?.profile || {},
+    missingSkills: analysis.missingSkills || [],
+    keywordGaps: analysis.keywordGaps || [],
+    finalMatchPercent: analysis.finalMatchPercent,
+  });
+
+  const updated = await prisma.jdAnalysis.update({
+    where: { id: analysis.id },
+    data: {
+      improvements: aiFeedback.improvements,
+      aiExplanation: aiFeedback.aiExplanation,
+    },
+  });
+
+  const breakdown = Array.isArray(updated.breakdown) ? updated.breakdown : [];
+  const resumeScoreResult = {
+    total: analysis.resume?.resumeScore ?? null,
+    breakdown: analysis.resume?.scoreDetails ?? null,
+  };
+
+  return formatAnalysisResponse(updated, breakdown, resumeScoreResult);
 }
 
 export async function getLatestJdAnalysis(userId, deps = {}) {
@@ -195,7 +242,10 @@ function formatAnalysisResponse(analysis, breakdown, resumeScoreResult) {
     relevantExperience: analysis.relevantExperience || [],
     relevantProjects: analysis.relevantProjects || [],
     improvements: analysis.improvements || [],
-    aiExplanation: analysis.aiExplanation,
+    aiExplanation: analysis.aiExplanation || null,
+    suggestionsAvailable: Boolean(
+      analysis.aiExplanation || (Array.isArray(analysis.improvements) && analysis.improvements.length > 0)
+    ),
     resumeScore: resumeScoreResult,
     createdAt: analysis.createdAt,
   };

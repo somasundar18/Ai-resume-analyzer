@@ -378,6 +378,7 @@ export async function submitInterviewAnswer(
   const prisma = deps.prisma || defaultPrisma;
   const aiService = deps.aiService || defaultAiService;
   const now = deps.now || new Date();
+  const nowMs = deps.nowMs || (() => Date.now());
 
   const session = await prisma.interviewSession.findUnique({
     where: { id: Number(sessionId) },
@@ -419,14 +420,31 @@ export async function submitInterviewAnswer(
     throw createHttpError(400, 'This question has already been answered.');
   }
 
-  // Evaluate with Gemini. If Gemini fails, throw 502 and save nothing.
-  const evaluation = await aiService.evaluateInterviewAnswer({
-    module: session.currentModule,
-    targetRole: session.targetRole,
-    questionText: currentQuestionObj.questionText,
-    answerText,
-    language,
-  });
+  // Evaluate with Gemini. If Gemini fails, refund AI wait/retry time and save nothing.
+  const aiStartMs = nowMs();
+  let evaluation;
+  try {
+    evaluation = await aiService.evaluateInterviewAnswer({
+      module: session.currentModule,
+      targetRole: session.targetRole,
+      questionText: currentQuestionObj.questionText,
+      answerText,
+      language,
+    });
+  } catch (err) {
+    const aiElapsedMs = Math.max(0, nowMs() - aiStartMs);
+    if (aiElapsedMs > 0) {
+      await prisma.interviewSession
+        .update({
+          where: { id: session.id },
+          data: {
+            moduleStartedAt: new Date(new Date(session.moduleStartedAt).getTime() + aiElapsedMs),
+          },
+        })
+        .catch(() => {});
+    }
+    throw err;
+  }
 
   const { adaptiveAction, nextDifficulty } = computeAdaptiveStep(evaluation.score);
   const isLastInModule = session.currentQuestion >= modConfig.questionCount;
@@ -438,19 +456,39 @@ export async function submitInterviewAnswer(
       select: { questionText: true },
     });
 
-    nextQuestionData = await aiService.generateInterviewQuestion({
-      module: session.currentModule,
-      targetRole: session.targetRole,
-      difficulty: nextDifficulty,
-      adaptiveAction,
-      profile,
-      previousQuestions: prevQuestions.map((p) => p.questionText),
-      lastQa: {
-        questionText: currentQuestionObj.questionText,
-        score: evaluation.score,
-      },
-    });
+    try {
+      nextQuestionData = await aiService.generateInterviewQuestion({
+        module: session.currentModule,
+        targetRole: session.targetRole,
+        difficulty: nextDifficulty,
+        adaptiveAction,
+        profile,
+        previousQuestions: prevQuestions.map((p) => p.questionText),
+        lastQa: {
+          questionText: currentQuestionObj.questionText,
+          score: evaluation.score,
+        },
+      });
+    } catch (err) {
+      const aiElapsedMs = Math.max(0, nowMs() - aiStartMs);
+      if (aiElapsedMs > 0) {
+        await prisma.interviewSession
+          .update({
+            where: { id: session.id },
+            data: {
+              moduleStartedAt: new Date(new Date(session.moduleStartedAt).getTime() + aiElapsedMs),
+            },
+          })
+          .catch(() => {});
+      }
+      throw err;
+    }
   }
+
+  const totalAiElapsedMs = Math.max(0, nowMs() - aiStartMs);
+  const refundedModuleStartedAt = new Date(
+    new Date(session.moduleStartedAt).getTime() + totalAiElapsedMs
+  );
 
   const updatedSession = await prisma.$transaction(async (tx) => {
     await tx.interviewAnswer.create({
@@ -493,6 +531,7 @@ export async function submitInterviewAnswer(
         data: {
           answerScore: evaluation.score,
           difficulty: nextDifficulty,
+          moduleStartedAt: refundedModuleStartedAt,
         },
       });
     }
@@ -500,8 +539,8 @@ export async function submitInterviewAnswer(
     await tx.interviewQuestion.create({
       data: {
         sessionId: session.id,
-        module: session.currentModule,
         questionNumber: session.currentQuestion + 1,
+        module: session.currentModule,
         difficulty: nextDifficulty,
         questionText: nextQuestionData.questionText,
         metadata: {
@@ -519,6 +558,7 @@ export async function submitInterviewAnswer(
         questionNumber: session.questionNumber + 1,
         difficulty: nextDifficulty,
         answerScore: evaluation.score,
+        moduleStartedAt: refundedModuleStartedAt,
       },
     });
   });
@@ -536,6 +576,7 @@ export async function nextInterviewModule(userId, sessionId, deps = {}) {
   const prisma = deps.prisma || defaultPrisma;
   const aiService = deps.aiService || defaultAiService;
   const now = deps.now || new Date();
+  const nowMs = deps.nowMs || (() => Date.now());
 
   const session = await prisma.interviewSession.findUnique({
     where: { id: Number(sessionId) },
@@ -576,6 +617,7 @@ export async function expireInterviewModule(userId, sessionId, deps = {}) {
   const prisma = deps.prisma || defaultPrisma;
   const aiService = deps.aiService || defaultAiService;
   const now = deps.now || new Date();
+  const nowMs = deps.nowMs || (() => Date.now());
 
   const session = await prisma.interviewSession.findUnique({
     where: { id: Number(sessionId) },

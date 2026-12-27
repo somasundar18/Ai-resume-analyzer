@@ -72,9 +72,15 @@ export default function InterviewPage() {
     loadInitial();
   }, [loadInitial]);
 
-  // Countdown timer for active module
+  // Countdown timer for active module (pauses during AI evaluation/module transition)
   useEffect(() => {
-    if (!state || state.session.interviewStatus !== 'IN_PROGRESS' || state.moduleConfig.moduleCompleted) {
+    if (
+      !state ||
+      state.session.interviewStatus !== 'IN_PROGRESS' ||
+      state.moduleConfig.moduleCompleted ||
+      submitting ||
+      advancing
+    ) {
       return undefined;
     }
     if (remainingSeconds <= 0) return undefined;
@@ -90,7 +96,7 @@ export default function InterviewPage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [state, remainingSeconds]);
+  }, [state, remainingSeconds, submitting, advancing]);
 
   // Handle timer expiry on backend
   useEffect(() => {
@@ -98,6 +104,8 @@ export default function InterviewPage() {
       !state ||
       state.session.interviewStatus !== 'IN_PROGRESS' ||
       state.moduleConfig.moduleCompleted ||
+      submitting ||
+      advancing ||
       remainingSeconds > 0
     ) {
       return;

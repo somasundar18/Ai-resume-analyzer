@@ -81,8 +81,8 @@ describe('Resume & AI modules (mocked Gemini and DB)', () => {
     };
 
     await assert.rejects(
-      () => extractResumeProfile('Sample resume text', { client: failingClient }),
-      (err) => err.statusCode === 502 && /retry/i.test(err.message)
+      () => extractResumeProfile('Sample resume text', { client: failingClient, sleep: async () => {} }),
+      (err) => err.statusCode === 502 && /try again/i.test(err.message)
     );
   });
 

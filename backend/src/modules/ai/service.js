@@ -13,13 +13,18 @@ import {
 
 const EXTRACTION_MODEL = 'gemini-3.5-flash-lite';
 const EMBEDDING_MODEL = 'gemini-embedding-001';
+const RETRY_DELAYS_MS = [2000, 4000, 8000];
+const RETRYABLE_STATUS_CODES = new Set([429, 500, 503]);
+const NON_RETRYABLE_STATUS_CODES = new Set([400, 401, 403, 404]);
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function getClient(overrideClient) {
   if (overrideClient) return overrideClient;
   if (!env.geminiApiKey) {
     throw createHttpError(
       502,
-      'Gemini API key is not configured. Please set GEMINI_API_KEY and retry.'
+      'AI service is not configured. Please contact the administrator.'
     );
   }
   return new GoogleGenAI({ apiKey: env.geminiApiKey });
@@ -33,10 +38,130 @@ function stripJsonFences(raw) {
     .trim();
 }
 
+export function extractStatusCode(err) {
+  const direct = Number(err?.status ?? err?.statusCode ?? err?.response?.status);
+  if (Number.isInteger(direct) && direct >= 100) return direct;
+
+  const msg = String(err?.message || '');
+  if (/api_key_invalid|api key not valid|invalid api key|unauthenticated|permission_denied/i.test(msg)) {
+    return 401;
+  }
+  if (/invalid_argument|bad request/i.test(msg)) {
+    return 400;
+  }
+  if (/\b503\b|unavailable|high demand|overloaded/i.test(msg)) {
+    return 503;
+  }
+  if (/\b429\b|resource_exhausted|rate limit|quota/i.test(msg)) {
+    return 429;
+  }
+  if (/\b500\b|internal error/i.test(msg)) {
+    return 500;
+  }
+  if (/\b400\b/.test(msg)) return 400;
+  if (/\b401\b/.test(msg)) return 401;
+  if (/\b403\b/.test(msg)) return 403;
+  return null;
+}
+
+export function isRetryableAiError(err) {
+  const status = extractStatusCode(err);
+  if (status && NON_RETRYABLE_STATUS_CODES.has(status)) return false;
+  if (status && RETRYABLE_STATUS_CODES.has(status)) return true;
+  return false;
+}
+
+function toFriendlyAiError(err, context) {
+  const status = extractStatusCode(err);
+  console.error(`[AI Service Error] ${context}:`, err?.message || err);
+
+  if (status === 401 || status === 403) {
+    return createHttpError(
+      502,
+      'AI service authentication failed. Please check the server configuration.'
+    );
+  }
+  if (status === 400) {
+    return createHttpError(502, 'AI request could not be processed. Please try again.');
+  }
+  if (status && RETRYABLE_STATUS_CODES.has(status)) {
+    return createHttpError(
+      502,
+      'AI service is temporarily busy. Please try again in a moment.'
+    );
+  }
+  return createHttpError(502, 'AI service is currently unavailable. Please try again.');
+}
+
 /**
- * Extracts structured resume profile fields from raw resume text using Gemini.
- * Never invents missing data and never returns fallback data on failure.
+ * Retries transient Gemini errors (429, 500, 503) up to 3 times with 2s, 4s, 8s delays.
+ * Never retries 400/401/403/invalid-key errors.
  */
+export async function callGeminiWithRetry(fn, { context = 'Gemini call', sleep = defaultSleep } = {}) {
+  let lastErr;
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const canRetry = attempt < RETRY_DELAYS_MS.length && isRetryableAiError(err);
+      if (!canRetry) {
+        throw toFriendlyAiError(err, context);
+      }
+      const delayMs = RETRY_DELAYS_MS[attempt];
+      console.warn(
+        `[AI Retry] ${context} failed (attempt ${attempt + 1}/${RETRY_DELAYS_MS.length + 1}), retrying in ${delayMs}ms...`
+      );
+      await sleep(delayMs);
+    }
+  }
+  throw toFriendlyAiError(lastErr, context);
+}
+
+async function callGeminiJson({
+  client,
+  prompt,
+  schema,
+  temperature = 0.2,
+  context,
+  sleep,
+}) {
+  const response = await callGeminiWithRetry(
+    () =>
+      client.models.generateContent({
+        model: EXTRACTION_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          temperature,
+        },
+      }),
+    { context, sleep }
+  );
+
+  const responseText = response?.text;
+  if (!responseText) {
+    console.error(`[AI Service Error] ${context}: empty response`);
+    throw createHttpError(502, 'AI service returned an empty response. Please try again.');
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(stripJsonFences(responseText));
+  } catch {
+    console.error(`[AI Service Error] ${context}: invalid JSON`, responseText.slice(0, 300));
+    throw createHttpError(502, 'AI service returned an unexpected format. Please try again.');
+  }
+
+  const validated = schema.safeParse(parsed);
+  if (!validated.success) {
+    console.error(`[AI Service Error] ${context}: schema mismatch`, validated.error.issues);
+    throw createHttpError(502, 'AI service returned incomplete data. Please try again.');
+  }
+
+  return validated.data;
+}
+
 export async function extractResumeProfile(rawText, options = {}) {
   const client = getClient(options.client);
 
@@ -62,51 +187,16 @@ Resume text:
 ${rawText.slice(0, 30000)}
 """`;
 
-  let responseText;
-  try {
-    const response = await client.models.generateContent({
-      model: EXTRACTION_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        temperature: 0.1,
-      },
-    });
-    responseText = response?.text;
-  } catch (err) {
-    throw createHttpError(
-      502,
-      `AI resume extraction failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
-    );
-  }
-
-  if (!responseText) {
-    throw createHttpError(502, 'AI resume extraction returned an empty response. Please retry.');
-  }
-
-  let parsedJson;
-  try {
-    parsedJson = JSON.parse(stripJsonFences(responseText));
-  } catch {
-    throw createHttpError(502, 'AI resume extraction returned invalid JSON. Please retry.');
-  }
-
-  const validated = extractedResumeProfileSchema.safeParse(parsedJson);
-  if (!validated.success) {
-    throw createHttpError(
-      502,
-      'AI resume extraction failed schema validation. Please retry.',
-      validated.error.issues
-    );
-  }
-
-  return validated.data;
+  return callGeminiJson({
+    client,
+    prompt,
+    schema: extractedResumeProfileSchema,
+    temperature: 0.1,
+    context: 'extractResumeProfile',
+    sleep: options.sleep,
+  });
 }
 
-/**
- * Generates a vector embedding for text using gemini-embedding-001.
- * Throws an error on failure rather than returning fake vectors.
- */
 export async function generateEmbedding(text, options = {}) {
   const client = getClient(options.client);
   const input = String(text || '').trim().slice(0, 20000);
@@ -114,29 +204,23 @@ export async function generateEmbedding(text, options = {}) {
     throw createHttpError(400, 'Cannot generate embedding for empty text.');
   }
 
-  try {
-    const response = await client.models.embedContent({
-      model: EMBEDDING_MODEL,
-      contents: input,
-    });
+  const response = await callGeminiWithRetry(
+    () =>
+      client.models.embedContent({
+        model: EMBEDDING_MODEL,
+        contents: input,
+      }),
+    { context: 'generateEmbedding', sleep: options.sleep }
+  );
 
-    const values = response?.embeddings?.[0]?.values || response?.embedding?.values;
-    if (!Array.isArray(values) || values.length === 0) {
-      throw new Error('Empty embedding vector returned');
-    }
-    return values;
-  } catch (err) {
-    throw createHttpError(
-      502,
-      `AI embedding generation failed: ${err?.message || 'Gemini embedding unavailable'}. Please retry.`
-    );
+  const values = response?.embeddings?.[0]?.values || response?.embedding?.values;
+  if (!Array.isArray(values) || values.length === 0) {
+    console.error('[AI Service Error] generateEmbedding: empty embedding vector');
+    throw createHttpError(502, 'AI embedding generation failed. Please try again.');
   }
+  return values;
 }
 
-/**
- * Extracts structured requirements from a Job Description using Gemini.
- * Never invents requirements not stated in the JD and never returns fallback data.
- */
 export async function extractJdRequirements(jdText, options = {}) {
   const client = getClient(options.client);
 
@@ -155,50 +239,16 @@ Job Description:
 ${String(jdText || '').slice(0, 20000)}
 """`;
 
-  let responseText;
-  try {
-    const response = await client.models.generateContent({
-      model: EXTRACTION_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        temperature: 0.1,
-      },
-    });
-    responseText = response?.text;
-  } catch (err) {
-    throw createHttpError(
-      502,
-      `AI JD extraction failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
-    );
-  }
-
-  if (!responseText) {
-    throw createHttpError(502, 'AI JD extraction returned an empty response. Please retry.');
-  }
-
-  let parsedJson;
-  try {
-    parsedJson = JSON.parse(stripJsonFences(responseText));
-  } catch {
-    throw createHttpError(502, 'AI JD extraction returned invalid JSON. Please retry.');
-  }
-
-  const validated = extractedJdSchema.safeParse(parsedJson);
-  if (!validated.success) {
-    throw createHttpError(
-      502,
-      'AI JD extraction failed schema validation. Please retry.',
-      validated.error.issues
-    );
-  }
-
-  return validated.data;
+  return callGeminiJson({
+    client,
+    prompt,
+    schema: extractedJdSchema,
+    temperature: 0.1,
+    context: 'extractJdRequirements',
+    sleep: options.sleep,
+  });
 }
 
-/**
- * Generates targeted improvement suggestions and a concise match explanation.
- */
 export async function generateJdImprovements(
   { jdText, profile, missingSkills, keywordGaps, finalMatchPercent },
   options = {}
@@ -221,51 +271,16 @@ JD excerpt:
 ${String(jdText || '').slice(0, 6000)}
 """`;
 
-  let responseText;
-  try {
-    const response = await client.models.generateContent({
-      model: EXTRACTION_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        temperature: 0.2,
-      },
-    });
-    responseText = response?.text;
-  } catch (err) {
-    throw createHttpError(
-      502,
-      `AI improvement generation failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
-    );
-  }
-
-  if (!responseText) {
-    throw createHttpError(502, 'AI improvement generation returned an empty response. Please retry.');
-  }
-
-  let parsedJson;
-  try {
-    parsedJson = JSON.parse(stripJsonFences(responseText));
-  } catch {
-    throw createHttpError(502, 'AI improvement generation returned invalid JSON. Please retry.');
-  }
-
-  const validated = jdImprovementSchema.safeParse(parsedJson);
-  if (!validated.success) {
-    throw createHttpError(
-      502,
-      'AI improvement generation failed schema validation. Please retry.',
-      validated.error.issues
-    );
-  }
-
-  return validated.data;
+  return callGeminiJson({
+    client,
+    prompt,
+    schema: jdImprovementSchema,
+    temperature: 0.2,
+    context: 'generateJdImprovements',
+    sleep: options.sleep,
+  });
 }
 
-/**
- * Generates short "why this job" explanations for ranked dataset jobs.
- * Throws 502 if Gemini fails; never returns made-up explanations.
- */
 export async function generateJobMatchExplanations({ profile, jobs }, options = {}) {
   if (!Array.isArray(jobs) || jobs.length === 0) return {};
   const client = getClient(options.client);
@@ -287,55 +302,22 @@ Candidate skills: ${JSON.stringify(profile?.skills || [])}
 Candidate technicalSkills: ${JSON.stringify(profile?.technicalSkills || [])}
 Jobs: ${JSON.stringify(jobSummaries)}`;
 
-  let responseText;
-  try {
-    const response = await client.models.generateContent({
-      model: EXTRACTION_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        temperature: 0.2,
-      },
-    });
-    responseText = response?.text;
-  } catch (err) {
-    throw createHttpError(
-      502,
-      `AI job explanation failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
-    );
-  }
-
-  if (!responseText) {
-    throw createHttpError(502, 'AI job explanation returned an empty response. Please retry.');
-  }
-
-  let parsedJson;
-  try {
-    parsedJson = JSON.parse(stripJsonFences(responseText));
-  } catch {
-    throw createHttpError(502, 'AI job explanation returned invalid JSON. Please retry.');
-  }
-
-  const validated = batchJobExplanationsSchema.safeParse(parsedJson);
-  if (!validated.success) {
-    throw createHttpError(
-      502,
-      'AI job explanation failed schema validation. Please retry.',
-      validated.error.issues
-    );
-  }
+  const data = await callGeminiJson({
+    client,
+    prompt,
+    schema: batchJobExplanationsSchema,
+    temperature: 0.2,
+    context: 'generateJobMatchExplanations',
+    sleep: options.sleep,
+  });
 
   const map = {};
-  for (const item of validated.data.explanations) {
+  for (const item of data.explanations) {
     map[item.id] = item.explanation;
   }
   return map;
 }
 
-/**
- * Generates short explanations for ranked government jobs based on eligibility and skill match.
- * Throws 502 if Gemini fails; never returns made-up explanations.
- */
 export async function generateGovJobExplanations(
   { profile, eligibilityInfo, govJobs },
   options = {}
@@ -362,60 +344,22 @@ Candidate eligibility info: ${JSON.stringify(eligibilityInfo || {})}
 Candidate skills: ${JSON.stringify(profile?.skills || [])}
 Government jobs: ${JSON.stringify(summaries)}`;
 
-  let responseText;
-  try {
-    const response = await client.models.generateContent({
-      model: EXTRACTION_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        temperature: 0.2,
-      },
-    });
-    responseText = response?.text;
-  } catch (err) {
-    throw createHttpError(
-      502,
-      `AI government job explanation failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
-    );
-  }
-
-  if (!responseText) {
-    throw createHttpError(
-      502,
-      'AI government job explanation returned an empty response. Please retry.'
-    );
-  }
-
-  let parsedJson;
-  try {
-    parsedJson = JSON.parse(stripJsonFences(responseText));
-  } catch {
-    throw createHttpError(
-      502,
-      'AI government job explanation returned invalid JSON. Please retry.'
-    );
-  }
-
-  const validated = batchJobExplanationsSchema.safeParse(parsedJson);
-  if (!validated.success) {
-    throw createHttpError(
-      502,
-      'AI government job explanation failed schema validation. Please retry.',
-      validated.error.issues
-    );
-  }
+  const data = await callGeminiJson({
+    client,
+    prompt,
+    schema: batchJobExplanationsSchema,
+    temperature: 0.2,
+    context: 'generateGovJobExplanations',
+    sleep: options.sleep,
+  });
 
   const map = {};
-  for (const item of validated.data.explanations) {
+  for (const item of data.explanations) {
     map[item.id] = item.explanation;
   }
   return map;
 }
 
-/**
- * Generates an interview question for the given module, targetRole, difficulty, and resume.
- */
 export async function generateInterviewQuestion(
   { module, targetRole, difficulty, adaptiveAction, profile, previousQuestions = [], lastQa = null },
   options = {}
@@ -451,48 +395,16 @@ Return valid JSON matching:
   "examples": ["..."]
 }`;
 
-  let responseText;
-  try {
-    const response = await client.models.generateContent({
-      model: EXTRACTION_MODEL,
-      contents: prompt,
-      config: { responseMimeType: 'application/json', temperature: 0.4 },
-    });
-    responseText = response?.text;
-  } catch (err) {
-    throw createHttpError(
-      502,
-      `AI question generation failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
-    );
-  }
-
-  if (!responseText) {
-    throw createHttpError(502, 'AI question generation returned an empty response. Please retry.');
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(stripJsonFences(responseText));
-  } catch {
-    throw createHttpError(502, 'AI question generation returned invalid JSON. Please retry.');
-  }
-
-  const validated = interviewQuestionSchema.safeParse(parsed);
-  if (!validated.success) {
-    throw createHttpError(
-      502,
-      'AI question generation failed schema validation. Please retry.',
-      validated.error.issues
-    );
-  }
-
-  return validated.data;
+  return callGeminiJson({
+    client,
+    prompt,
+    schema: interviewQuestionSchema,
+    temperature: 0.4,
+    context: 'generateInterviewQuestion',
+    sleep: options.sleep,
+  });
 }
 
-/**
- * Evaluates a candidate's answer for HR, TECHNICAL, PROJECT, CODING, or COMMUNICATION.
- * Never returns a fake score on failure.
- */
 export async function evaluateInterviewAnswer(
   { module, targetRole, questionText, answerText, language = null },
   options = {}
@@ -545,56 +457,21 @@ Return valid JSON matching:
   "improvements": ["..."]${extraSchemaHint}
 }`;
 
-  let responseText;
-  try {
-    const response = await client.models.generateContent({
-      model: EXTRACTION_MODEL,
-      contents: prompt,
-      config: { responseMimeType: 'application/json', temperature: 0.2 },
-    });
-    responseText = response?.text;
-  } catch (err) {
-    throw createHttpError(
-      502,
-      `AI answer evaluation failed: ${err?.message || 'Gemini service unavailable'}. Your answer was kept—please retry.`
-    );
-  }
-
-  if (!responseText) {
-    throw createHttpError(
-      502,
-      'AI answer evaluation returned an empty response. Your answer was kept—please retry.'
-    );
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(stripJsonFences(responseText));
-  } catch {
-    throw createHttpError(
-      502,
-      'AI answer evaluation returned invalid JSON. Your answer was kept—please retry.'
-    );
-  }
-
-  const validated = interviewEvaluationSchema.safeParse(parsed);
-  if (!validated.success) {
-    throw createHttpError(
-      502,
-      'AI answer evaluation failed schema validation. Your answer was kept—please retry.',
-      validated.error.issues
-    );
-  }
+  const validated = await callGeminiJson({
+    client,
+    prompt,
+    schema: interviewEvaluationSchema,
+    temperature: 0.2,
+    context: 'evaluateInterviewAnswer',
+    sleep: options.sleep,
+  });
 
   return {
-    ...validated.data,
-    score: Math.round(validated.data.score * 10) / 10,
+    ...validated,
+    score: Math.round(validated.score * 10) / 10,
   };
 }
 
-/**
- * Generates an overall interview summary from the 5 module scores and readiness score.
- */
 export async function generateInterviewSummary(
   { targetRole, moduleScores, readinessScore },
   options = {}
@@ -607,40 +484,12 @@ Module Scores: ${JSON.stringify(moduleScores)}.
 Write 3-4 concise, constructive sentences highlighting strongest modules, weakest areas, and next preparation steps.
 Return valid JSON: { "overallFeedback": "..." }`;
 
-  let responseText;
-  try {
-    const response = await client.models.generateContent({
-      model: EXTRACTION_MODEL,
-      contents: prompt,
-      config: { responseMimeType: 'application/json', temperature: 0.3 },
-    });
-    responseText = response?.text;
-  } catch (err) {
-    throw createHttpError(
-      502,
-      `AI interview summary failed: ${err?.message || 'Gemini service unavailable'}. Please retry.`
-    );
-  }
-
-  if (!responseText) {
-    throw createHttpError(502, 'AI interview summary returned an empty response. Please retry.');
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(stripJsonFences(responseText));
-  } catch {
-    throw createHttpError(502, 'AI interview summary returned invalid JSON. Please retry.');
-  }
-
-  const validated = interviewSummarySchema.safeParse(parsed);
-  if (!validated.success) {
-    throw createHttpError(
-      502,
-      'AI interview summary failed schema validation. Please retry.',
-      validated.error.issues
-    );
-  }
-
-  return validated.data;
+  return callGeminiJson({
+    client,
+    prompt,
+    schema: interviewSummarySchema,
+    temperature: 0.3,
+    context: 'generateInterviewSummary',
+    sleep: options.sleep,
+  });
 }

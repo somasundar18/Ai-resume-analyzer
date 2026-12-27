@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   FolderGit2,
   Lightbulb,
+  Loader2,
+  RefreshCw,
   Sparkles,
   Target,
   XCircle,
@@ -19,6 +21,24 @@ export default function JdMatchPage() {
   const [analysis, setAnalysis] = useState(location.state?.analysis || null);
   const [loading, setLoading] = useState(!location.state?.analysis);
   const [error, setError] = useState('');
+  const [retryingSuggestions, setRetryingSuggestions] = useState(false);
+  const [retryError, setRetryError] = useState('');
+
+  const handleRetrySuggestions = async () => {
+    if (!analysis?.id) return;
+    setRetryError('');
+    setRetryingSuggestions(true);
+    try {
+      const res = await apiFetch(`/api/jobs/jd/${analysis.id}/retry-suggestions`, {
+        method: 'POST',
+      });
+      setAnalysis(res.analysis);
+    } catch (err) {
+      setRetryError(err.message || 'Could not load suggestions. Please try again.');
+    } finally {
+      setRetryingSuggestions(false);
+    }
+  };
 
   useEffect(() => {
     if (location.state?.analysis) return;
@@ -281,15 +301,44 @@ export default function JdMatchPage() {
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-6">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <Lightbulb className="h-4 w-4 text-brand-600" />
-              Improvement Suggestions
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <Lightbulb className="h-4 w-4 text-brand-600" />
+                Improvement Suggestions
+              </div>
+              {!analysis.suggestionsAvailable && (
+                <button
+                  type="button"
+                  disabled={retryingSuggestions}
+                  onClick={handleRetrySuggestions}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  {retryingSuggestions ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  Retry Suggestions
+                </button>
+              )}
             </div>
-            <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-700">
-              {(analysis.improvements || []).map((tip, idx) => (
-                <li key={idx}>{tip}</li>
-              ))}
-            </ul>
+
+            {retryError && (
+              <p className="mt-2 text-xs text-red-600">{retryError}</p>
+            )}
+
+            {analysis.suggestionsAvailable && analysis.improvements?.length > 0 ? (
+              <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-700">
+                {analysis.improvements.map((tip, idx) => (
+                  <li key={idx}>{tip}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 text-sm italic text-slate-500">
+                Suggestions unavailable. Your calculated match scores above are saved—click Retry
+                Suggestions to fetch AI coaching.
+              </p>
+            )}
           </div>
         </div>
       )}
